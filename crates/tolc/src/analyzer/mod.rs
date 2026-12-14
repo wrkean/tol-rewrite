@@ -16,7 +16,7 @@ use crate::parser::ast::{Block, Expr, ExprKind, Function, Program, Stmt, StmtKin
 /// Names that are always in scope: the common I/O functions.
 ///
 /// They are fallbacks, not declarations, so a user may shadow one.
-pub const PRELUDE: &[&str] = &["isulat", "isulatln"];
+pub const PRELUDE: &[&str] = &["isulat", "isulatln", "input"];
 
 /// The result of analyzing a program.
 #[derive(Debug, Default)]

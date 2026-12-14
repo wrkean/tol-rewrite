@@ -105,6 +105,7 @@ pub fn prelude_value(name: &str) -> Option<Value> {
     match name {
         "isulat" => Some(native("isulat", Arity::AtLeast(1), isulat)),
         "isulatln" => Some(native("isulatln", Arity::AtLeast(1), isulatln)),
+        "input" => Some(native("input", Arity::Exact(0), input)),
         _ => None,
     }
 }

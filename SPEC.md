@@ -139,7 +139,7 @@ These resolve the issues raised in the design critique. Each is a proposal to ap
 
 ### 3. One module access rule
 
-- **The prelude holds the common I/O functions**: `isulat` and `isulatln`, callable without a prefix.
+- **The prelude holds the common I/O functions**: `isulat`, `isulatln`, and `input`, callable without a prefix.
 - **Every standard library module must be imported**: `kunin io`, `kunin file`, `kunin math`, ... and then `file.isulat(...)`. Modules: `io`, `file`, `oras`, `sistema`, `math`, `teksto`.
 - **`kunin` resolves stdlib names first.** A single-segment path that matches a stdlib module imports the stdlib; anything else is a user module path relative to the current file:
   - `kunin file` → the stdlib `file` module
@@ -253,7 +253,7 @@ Conventions:
 | Diagnostics | Keep `miette` |
 | Benchmark threshold | ≥1.3× geometric mean; no benchmark >10% slower |
 | `kunin` syntax | Simplified: relative identifier paths, no leading `./` or `/` |
-| Stdlib access | `isulat`/`isulatln` in the prelude; all modules require `kunin`; no `std` container |
+| Stdlib access | `isulat`/`isulatln`/`input` in the prelude; all modules require `kunin`; no `std` container |
 | Class model | `sarili` + constructor call `Tao(...)` |
 | Stdlib source | Rust-native registry in v1; Tol modules only when practical |
 | Random | `rand` crate |

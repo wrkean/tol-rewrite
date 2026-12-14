@@ -1,7 +1,6 @@
 # Ang `io` ay isang module na nagbibigay ng input at output na mga paraan
 #
 # Magsulat sa console ng "Kumusta mundo"
-kunin io
 isulatln("Kumusta mundo!")
 
 # Pwede din na gamitin ang mga pangalan sa pag sulat
@@ -10,5 +9,5 @@ isulatln("Ang numero ay: {}", numero)
 
 # Kumuha ng input galing sa gumagamit
 isulat("Sabihin ang iyong pangalan: ")
-ang pangalan = io.input()
+ang pangalan = input()
 isulatln("Ang pangalan ko ay {}!", pangalan)

@@ -1,8 +1,7 @@
 # Ang `kung` ay ginagamit kung gusto mo lang gawin ang
 # bahagi ng code kung ang isang kondisyon ay totoo
-kunin io
 isulat("Magbigay ng numero: ")
-ang numero = io.input().bilangNumero()
+ang numero = input().bilangNumero()
 
 kung numero > 0:
     isulatln("Ang numero ay positibo")
