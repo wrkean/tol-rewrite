@@ -11,15 +11,24 @@ pub struct Function {
     pub name: String,
     pub arity: usize,
     pub upvalue_count: usize,
+    /// The module whose globals this function reads and writes.
+    pub module_id: usize,
     pub chunk: Chunk,
 }
 
 impl Function {
-    pub fn new(name: impl Into<String>, arity: usize, upvalue_count: usize, chunk: Chunk) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        arity: usize,
+        upvalue_count: usize,
+        module_id: usize,
+        chunk: Chunk,
+    ) -> Self {
         Self {
             name: name.into(),
             arity,
             upvalue_count,
+            module_id,
             chunk,
         }
     }

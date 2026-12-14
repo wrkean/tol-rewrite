@@ -17,9 +17,15 @@ pub struct CompileOutput {
 }
 
 /// Compile a program. `globals` is the ordered list of global names; the index
-/// of a name in this list is the global slot used by the bytecode.
-pub fn compile(program: &Program, globals: &[String]) -> CompileOutput {
-    Compiler::new(globals).compile(program)
+/// of a name in this list is the global slot used by the bytecode. `imports`
+/// maps an import path (segments joined with `/`) to a module id.
+pub fn compile(
+    program: &Program,
+    globals: &[String],
+    imports: &HashMap<String, usize>,
+    module_id: usize,
+) -> CompileOutput {
+    Compiler::new(globals, imports, module_id).compile(program)
 }
 
 struct Local {
@@ -76,11 +82,13 @@ impl FunctionContext {
 struct Compiler {
     functions: Vec<FunctionContext>,
     globals: HashMap<String, u16>,
+    imports: HashMap<String, usize>,
+    module_id: usize,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Compiler {
-    fn new(globals: &[String]) -> Self {
+    fn new(globals: &[String], imports: &HashMap<String, usize>, module_id: usize) -> Self {
         let globals = globals
             .iter()
             .enumerate()
@@ -90,6 +98,8 @@ impl Compiler {
         Self {
             functions: vec![FunctionContext::new(true)],
             globals,
+            imports: imports.clone(),
+            module_id,
             diagnostics: Vec::new(),
         }
     }
@@ -501,8 +511,25 @@ impl Compiler {
                 }
                 self.end_scope(stmt.span.clone());
             }
-            StmtKind::Import { .. } => {
-                self.unsupported(stmt.span.clone(), "ang `kunin`");
+            StmtKind::Import { segments } => {
+                let key = segments.join("/");
+                let Some(module) = self.imports.get(&key).copied() else {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!("hindi mahanap ang module na `{key}`"))
+                            .with_label(stmt.span.clone(), "hindi ito nahanap"),
+                    );
+                    return;
+                };
+
+                self.emit(OpCode::Import, stmt.span.clone());
+                self.emit_u16(module as u16, stmt.span.clone());
+
+                let name = segments.last().expect("non-empty import path");
+                if let Some(index) = self.resolve_global(name) {
+                    self.emit(OpCode::SetGlobal, stmt.span.clone());
+                    self.emit_u16(index, stmt.span.clone());
+                    self.emit(OpCode::Pop, stmt.span.clone());
+                }
             }
         }
     }
@@ -546,6 +573,7 @@ impl Compiler {
                 function.name.clone(),
                 function.params.len(),
                 context.upvalues.len(),
+                self.module_id,
                 context.chunk,
             )),
             context.upvalues,
@@ -572,6 +600,7 @@ impl Compiler {
                 method.name.clone(),
                 method.params.len(),
                 context.upvalues.len(),
+                self.module_id,
                 context.chunk,
             )),
             context.upvalues,
@@ -706,6 +735,7 @@ impl Compiler {
             "<lambda>",
             params.len(),
             context.upvalues.len(),
+            self.module_id,
             context.chunk,
         ));
         self.emit_closure(function, &context.upvalues, span);

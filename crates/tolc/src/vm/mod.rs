@@ -11,7 +11,7 @@ pub mod value;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::diagnostics::Span;
+use crate::{builtins::Module, diagnostics::Span};
 use chunk::Chunk;
 use class::{Class, Instance};
 use function::{Closure, Function, Upvalue};
@@ -55,32 +55,42 @@ struct Frame {
     base: usize,
 }
 
+/// A compiled module and its global storage.
+pub struct ModuleRuntime {
+    pub name: String,
+    pub function: Rc<Function>,
+    pub global_names: Vec<String>,
+    pub globals: Vec<Value>,
+}
+
 /// A stack-based virtual machine.
 pub struct Vm {
     stack: Vec<Value>,
-    globals: Vec<Value>,
     frames: Vec<Frame>,
     open_upvalues: Vec<(usize, Rc<RefCell<Upvalue>>)>,
+    modules: Vec<ModuleRuntime>,
+    loaded: HashMap<usize, Value>,
 }
 
 impl Vm {
-    pub fn new(globals: Vec<Value>) -> Self {
+    pub fn new(modules: Vec<ModuleRuntime>) -> Self {
         Self {
             stack: Vec::new(),
-            globals,
             frames: Vec::new(),
             open_upvalues: Vec::new(),
+            modules,
+            loaded: HashMap::new(),
         }
     }
 
-    /// Run a chunk to completion.
-    pub fn run(mut self, chunk: Chunk) -> Result<VmResult, RuntimeError> {
-        let script = Rc::new(Closure::new(
-            Rc::new(Function::new("script", 0, 0, chunk)),
+    /// Run the entry module to completion.
+    pub fn run(mut self, entry: usize) -> Result<VmResult, RuntimeError> {
+        let closure = Rc::new(Closure::new(
+            self.modules[entry].function.clone(),
             Vec::new(),
         ));
         self.frames.push(Frame {
-            closure: script,
+            closure,
             ip: 0,
             base: 0,
         });
@@ -89,7 +99,7 @@ impl Vm {
         Ok(VmResult {
             value,
             stack: self.stack,
-            globals: self.globals,
+            globals: self.modules[entry].globals.clone(),
         })
     }
 
@@ -179,21 +189,32 @@ impl Vm {
                 }
                 OpCode::GetGlobal => {
                     let index = read_u16(chunk, &mut ip) as usize;
-                    let value = self.globals.get(index).cloned().ok_or_else(|| {
-                        runtime_error(span(), format!("wala ang global na slot {index}"))
-                    })?;
+                    let module = self.current_module();
+                    let value = self.modules[module]
+                        .globals
+                        .get(index)
+                        .cloned()
+                        .ok_or_else(|| {
+                            runtime_error(span(), format!("wala ang global na slot {index}"))
+                        })?;
                     self.push(value);
                 }
                 OpCode::SetGlobal => {
                     let index = read_u16(chunk, &mut ip) as usize;
                     let value = self.peek(&span())?.clone();
-                    let Some(target) = self.globals.get_mut(index) else {
+                    let module = self.current_module();
+                    let Some(target) = self.modules[module].globals.get_mut(index) else {
                         return Err(runtime_error(
                             span(),
                             format!("wala ang global na slot {index}"),
                         ));
                     };
                     *target = value;
+                }
+                OpCode::Import => {
+                    let id = read_u16(chunk, &mut ip) as usize;
+                    let value = self.import_module(id, &span())?;
+                    self.push(value);
                 }
 
                 OpCode::GetField => {
@@ -611,6 +632,57 @@ impl Vm {
         self.frames.last().map_or(0, |frame| frame.base)
     }
 
+    fn current_module(&self) -> usize {
+        self.frames
+            .last()
+            .map_or(0, |frame| frame.closure.function.module_id)
+    }
+
+    /// Run a module once and build the namespace object it exports.
+    fn import_module(&mut self, id: usize, span: &Span) -> Result<Value, RuntimeError> {
+        if let Some(value) = self.loaded.get(&id) {
+            return Ok(value.clone());
+        }
+
+        let function = self
+            .modules
+            .get(id)
+            .ok_or_else(|| runtime_error(span.clone(), "wala ang module"))?
+            .function
+            .clone();
+        let closure = Rc::new(Closure::new(function, Vec::new()));
+        let base = self.stack.len();
+        self.frames.push(Frame {
+            closure,
+            ip: 0,
+            base,
+        });
+        let depth = self.frames.len() - 1;
+        self.run_until(depth)?;
+
+        let (name, entries) = {
+            let module = &self.modules[id];
+            let entries = module
+                .global_names
+                .iter()
+                .cloned()
+                .zip(module.globals.iter().cloned())
+                .collect::<Vec<_>>();
+            (module.name.clone(), entries)
+        };
+
+        let mut namespace = Module::new(name);
+        for (name, value) in entries {
+            if name != "std" {
+                namespace.insert(name, value);
+            }
+        }
+
+        let value = Value::Module(Rc::new(namespace));
+        self.loaded.insert(id, value.clone());
+        Ok(value)
+    }
+
     fn capture_upvalue(&mut self, stack_index: usize) -> Rc<RefCell<Upvalue>> {
         if let Some((_, upvalue)) = self
             .open_upvalues
@@ -659,6 +731,7 @@ impl Vm {
                     Value::NativeFunction(function) => function
                         .call(&args)
                         .map_err(|message| runtime_error(span.clone(), message)),
+                    Value::Closure(closure) => self.call_closure(closure, Vec::new(), args, span),
                     other => Err(runtime_error(
                         span.clone(),
                         format!("hindi pwedeng tawagin ang {}", other.type_name()),
@@ -896,7 +969,14 @@ mod tests {
     use super::*;
 
     fn run(chunk: &Chunk) -> Result<VmResult, RuntimeError> {
-        Vm::new(Vec::new()).run(chunk.clone())
+        let function = Rc::new(Function::new("script", 0, 0, 0, chunk.clone()));
+        let module = ModuleRuntime {
+            name: "test".into(),
+            function,
+            global_names: Vec::new(),
+            globals: Vec::new(),
+        };
+        Vm::new(vec![module]).run(0)
     }
 
     #[test]

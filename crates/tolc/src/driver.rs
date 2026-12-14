@@ -1,29 +1,56 @@
 //! Orchestrates loading, compiling, and running a program.
 
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
 use crate::{
     analyzer::{self, Analysis},
     builtins, codegen,
     diagnostics::Diagnostic,
-    lexer, parser,
-    vm::{Vm, VmResult, value::Value},
+    lexer,
+    parser::{
+        self,
+        ast::{Program, StmtKind},
+    },
+    vm::{ModuleRuntime, Vm, VmResult, function::Function, value::Value},
 };
+
+/// A source file that participated in a run.
+#[derive(Debug, Clone)]
+pub struct SourceFile {
+    pub name: String,
+    pub source: String,
+}
 
 /// The result of running a source file.
 #[derive(Debug, Default)]
 pub struct RunResult {
     pub diagnostics: Vec<Diagnostic>,
     pub execution: Option<VmResult>,
+    /// Every file that was read, for rendering diagnostics.
+    pub sources: Vec<SourceFile>,
 }
 
-/// Lex, parse, analyze, compile, and run a source string.
-///
-/// Stops at the first stage that produces diagnostics.
+/// One loaded module, before compilation.
+struct LoadedModule {
+    id: usize,
+    name: String,
+    program: Program,
+    imports: HashMap<String, usize>,
+}
+
+/// Lex, parse, analyze, compile, and run an in-memory source string.
 pub fn run_source(source: &str) -> RunResult {
     let lexed = lexer::lex(source);
     if !lexed.diagnostics.is_empty() {
         return RunResult {
             diagnostics: lexed.diagnostics,
             execution: None,
+            sources: Vec::new(),
         };
     }
 
@@ -32,37 +59,230 @@ pub fn run_source(source: &str) -> RunResult {
         return RunResult {
             diagnostics: parsed.diagnostics,
             execution: None,
+            sources: Vec::new(),
         };
     }
 
-    let analysis = analyzer::analyze(&parsed.program);
-    if !analysis.diagnostics.is_empty() {
+    let module = LoadedModule {
+        id: 0,
+        name: "main".to_string(),
+        program: parsed.program,
+        imports: HashMap::new(),
+    };
+    execute_modules(vec![module], 0, Vec::new())
+}
+
+/// Load a file and everything it imports, then run it.
+pub fn run_file(path: &Path) -> RunResult {
+    let mut modules = Vec::new();
+    let mut by_path = HashMap::new();
+    let mut stack = Vec::new();
+    let mut sources = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    load_module(
+        path,
+        &mut modules,
+        &mut by_path,
+        &mut stack,
+        &mut sources,
+        &mut diagnostics,
+    );
+
+    if !diagnostics.is_empty() {
         return RunResult {
-            diagnostics: analysis.diagnostics,
+            diagnostics,
             execution: None,
+            sources,
         };
     }
-
-    let globals = global_names(&analysis);
-    let compiled = codegen::compile(&parsed.program, &globals);
-    if !compiled.diagnostics.is_empty() {
+    if modules.is_empty() {
         return RunResult {
-            diagnostics: compiled.diagnostics,
+            diagnostics: vec![Diagnostic::error("walang module na nabasa")],
             execution: None,
+            sources,
         };
     }
 
-    let vm_globals = initial_globals(&globals);
-    match Vm::new(vm_globals).run(compiled.chunk) {
+    execute_modules(modules, 0, sources)
+}
+
+/// Recursively load a module and its imports. The entry file gets id 0.
+fn load_module(
+    path: &Path,
+    modules: &mut Vec<LoadedModule>,
+    by_path: &mut HashMap<PathBuf, usize>,
+    stack: &mut Vec<PathBuf>,
+    sources: &mut Vec<SourceFile>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<usize> {
+    let canonical = match fs::canonicalize(path) {
+        Ok(path) => path,
+        Err(error) => {
+            diagnostics.push(
+                Diagnostic::error(format!("hindi mabasa ang file: {error}"))
+                    .with_file(path.display().to_string()),
+            );
+            return None;
+        }
+    };
+
+    if let Some(id) = by_path.get(&canonical).copied() {
+        if stack.contains(&canonical) {
+            diagnostics.push(
+                Diagnostic::error("paikot ang import ng module")
+                    .with_file(canonical.display().to_string())
+                    .with_help("tanggalin ang import na bumabalik sa dating module"),
+            );
+            return None;
+        }
+        return Some(id);
+    }
+
+    let source = match fs::read_to_string(&canonical) {
+        Ok(source) => source,
+        Err(error) => {
+            diagnostics.push(
+                Diagnostic::error(format!("hindi mabasa ang file: {error}"))
+                    .with_file(canonical.display().to_string()),
+            );
+            return None;
+        }
+    };
+
+    let name = canonical.display().to_string();
+    sources.push(SourceFile {
+        name: name.clone(),
+        source: source.clone(),
+    });
+
+    let id = modules.len();
+    by_path.insert(canonical.clone(), id);
+
+    let lexed = lexer::lex(&source);
+    let (program, parse_diagnostics) = if lexed.diagnostics.is_empty() {
+        let parsed = parser::parse(lexed.tokens);
+        (parsed.program, parsed.diagnostics)
+    } else {
+        (Program::default(), lexed.diagnostics)
+    };
+
+    modules.push(LoadedModule {
+        id,
+        name: name.clone(),
+        program,
+        imports: HashMap::new(),
+    });
+
+    if !parse_diagnostics.is_empty() {
+        diagnostics.extend(
+            parse_diagnostics
+                .into_iter()
+                .map(|diagnostic| diagnostic.with_file(name.clone())),
+        );
+        return Some(id);
+    }
+
+    stack.push(canonical.clone());
+
+    let mut imports = Vec::new();
+    for stmt in &modules[id].program.statements {
+        if let StmtKind::Import { segments } = &stmt.kind {
+            imports.push((segments.join("/"), resolve_import(&canonical, segments)));
+        }
+    }
+
+    for (key, target) in imports {
+        if let Some(target_id) = load_module(&target, modules, by_path, stack, sources, diagnostics)
+        {
+            modules[id].imports.insert(key, target_id);
+        }
+    }
+
+    stack.pop();
+    Some(id)
+}
+
+/// `kunin a/b` in `dir/main.tol` becomes `dir/a/b.tol`; `..` goes up.
+fn resolve_import(current: &Path, segments: &[String]) -> PathBuf {
+    let mut path = current
+        .parent()
+        .map_or_else(PathBuf::new, Path::to_path_buf);
+    for segment in segments {
+        path.push(segment);
+    }
+    path.set_extension("tol");
+    path
+}
+
+/// Analyze and compile every module, then run the entry module.
+fn execute_modules(
+    modules: Vec<LoadedModule>,
+    entry: usize,
+    sources: Vec<SourceFile>,
+) -> RunResult {
+    let mut runtimes = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    for module in &modules {
+        let analysis = analyzer::analyze(&module.program);
+        if !analysis.diagnostics.is_empty() {
+            diagnostics.extend(
+                analysis
+                    .diagnostics
+                    .into_iter()
+                    .map(|diagnostic| diagnostic.with_file(module.name.clone())),
+            );
+            continue;
+        }
+
+        let globals = global_names(&analysis);
+        let compiled = codegen::compile(&module.program, &globals, &module.imports, module.id);
+        if !compiled.diagnostics.is_empty() {
+            diagnostics.extend(
+                compiled
+                    .diagnostics
+                    .into_iter()
+                    .map(|diagnostic| diagnostic.with_file(module.name.clone())),
+            );
+            continue;
+        }
+
+        let function = Rc::new(Function::new(
+            module.name.clone(),
+            0,
+            0,
+            module.id,
+            compiled.chunk,
+        ));
+        runtimes.push(ModuleRuntime {
+            name: module.name.clone(),
+            function,
+            global_names: globals.clone(),
+            globals: initial_globals(&globals),
+        });
+    }
+
+    if !diagnostics.is_empty() {
+        return RunResult {
+            diagnostics,
+            execution: None,
+            sources,
+        };
+    }
+
+    match Vm::new(runtimes).run(entry) {
         Ok(execution) => RunResult {
             diagnostics: Vec::new(),
             execution: Some(execution),
+            sources,
         },
         Err(error) => RunResult {
             diagnostics: vec![
                 Diagnostic::error(error.message).with_label(error.span, "dito nangyari"),
             ],
             execution: None,
+            sources,
         },
     }
 }
@@ -362,5 +582,98 @@ mod tests {
         let result = run_source("x = 1");
         assert!(result.diagnostics[0].message.contains("hindi kilala"));
         assert!(result.execution.is_none());
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tol_driver_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn imports_relative_modules() {
+        let dir = temp_dir("relative");
+        fs::write(
+            dir.join("main.tol"),
+            "kunin my_lib\nang x = my_lib.doble(5)",
+        )
+        .unwrap();
+        fs::write(dir.join("my_lib.tol"), "paraan doble(n):\n    ibalik n * 2").unwrap();
+
+        let result = run_file(&dir.join("main.tol"));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let execution = result.execution.expect("execution");
+        assert_eq!(execution.globals[2], Value::Int(10));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_nested_and_parent_paths() {
+        let dir = temp_dir("nested");
+        fs::create_dir_all(dir.join("sub/lib")).unwrap();
+        fs::write(
+            dir.join("sub/main.tol"),
+            "kunin ../shared\nkunin lib/tools\nang x = shared.isa() + tools.dalawa()",
+        )
+        .unwrap();
+        fs::write(dir.join("shared.tol"), "paraan isa():\n    ibalik 1").unwrap();
+        fs::write(
+            dir.join("sub/lib/tools.tol"),
+            "paraan dalawa():\n    ibalik 2",
+        )
+        .unwrap();
+
+        let result = run_file(&dir.join("sub/main.tol"));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let execution = result.execution.expect("execution");
+        assert_eq!(execution.globals[3], Value::Int(3));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detects_import_cycles() {
+        let dir = temp_dir("cycle");
+        fs::write(dir.join("a.tol"), "kunin b").unwrap();
+        fs::write(dir.join("b.tol"), "kunin a").unwrap();
+
+        let result = run_file(&dir.join("a.tol"));
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("paikot")),
+            "{:?}",
+            result.diagnostics
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_module_globals_separate() {
+        let dir = temp_dir("separate");
+        fs::write(
+            dir.join("main.tol"),
+            "kunin my_lib\nang lihim = 2\nang x = my_lib.lihim",
+        )
+        .unwrap();
+        fs::write(dir.join("my_lib.tol"), "ang lihim = 1").unwrap();
+
+        let result = run_file(&dir.join("main.tol"));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let execution = result.execution.expect("execution");
+        // std, my_lib, lihim, x
+        assert_eq!(execution.globals[3], Value::Int(1));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_the_old_stdlib_import_syntax() {
+        let result = run_source("kunin /io");
+        assert!(!result.diagnostics.is_empty());
     }
 }

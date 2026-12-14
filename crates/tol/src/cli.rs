@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 
@@ -26,20 +26,23 @@ pub fn run() {
     }
 }
 
-fn takbo(path: &PathBuf) {
-    let source = match std::fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(error) => {
-            eprintln!("hindi mabasa ang {}: {error}", path.display());
-            std::process::exit(1);
-        }
-    };
+fn takbo(path: &Path) {
+    let result = tolc::driver::run_file(path);
 
-    let result = tolc::driver::run_source(&source);
     if !result.diagnostics.is_empty() {
-        let name = path.display().to_string();
+        let fallback_name = path.display().to_string();
         for diagnostic in &result.diagnostics {
-            eprint!("{}", diagnostic.render(&name, &source));
+            let name = diagnostic
+                .file
+                .clone()
+                .unwrap_or_else(|| fallback_name.clone());
+            let source = result
+                .sources
+                .iter()
+                .find(|file| file.name == name)
+                .map(|file| file.source.as_str())
+                .unwrap_or("");
+            eprint!("{}", diagnostic.render(&name, source));
         }
         std::process::exit(1);
     }

@@ -232,8 +232,13 @@ impl Analyzer {
                 }
             }
             StmtKind::Break | StmtKind::Continue => {}
-            StmtKind::Import { .. } => {
-                // Module resolution is handled by the module system.
+            StmtKind::Import { segments } => {
+                if let Some(name) = segments.last() {
+                    self.declare(name, stmt.span.clone());
+                    if self.at_global_scope() {
+                        self.globals.push(name.clone());
+                    }
+                }
             }
             StmtKind::Expr(expr) => self.expr(expr),
         }

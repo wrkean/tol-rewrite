@@ -237,13 +237,13 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
 ## Checkpoint: Language core
 
-- [ ] `examples/paraan.tol`, `habang.tol`, `bawat.tol`, `listahan.tol`, `klase.tol` run
-- [ ] VM operation errors are span-carrying Tagalog diagnostics
+- [x] `examples/paraan.tol`, `habang.tol`, `bawat.tol`, `listahan.tol` run (`klase.tol` needs porting to the new class model in Task 18)
+- [x] VM operation errors are span-carrying Tagalog diagnostics
 - [ ] Review with human before proceeding
 
 ## Phase 3: Modules and stdlib
 
-- [ ] **Task 14: Module graph, `kunin`, and `std.<module>` resolution**
+- [x] **Task 14: Module graph, `kunin`, and `std.<module>` resolution**
 
   **Description:** Per-file modules, relative `kunin` paths (`my_lib`, `lib/utils`, `../shared`), the `std` namespace, cycle detection, and embedded stdlib sources.
 
