@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 miette.workspace = true
+rand.workspace = true
 
 [dev-dependencies]
 criterion = "0.8.2"

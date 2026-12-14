@@ -277,7 +277,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 16: Stdlib: `math`, `teksto`, `random`**
+- [x] **Task 16: Stdlib: `math`, `teksto`, `random`**
 
   **Description:** Math functions and constants, string utilities, and `random` (using the `rand` crate).
 

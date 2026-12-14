@@ -719,4 +719,28 @@ mod tests {
         assert!(matches!(execution.globals[2], Value::Str(_)));
         assert_eq!(execution.globals[3], Value::Null);
     }
+
+    #[test]
+    fn math_module_works() {
+        let execution = run(
+            "ang x = std.math.pow(2, 10)\nang y = std.math.sqrt(81)\nang z = std.math.random()\nang p = std.math.PI",
+        );
+        assert_eq!(execution.globals[1], Value::Float(1024.0));
+        assert_eq!(execution.globals[2], Value::Float(9.0));
+        assert!(matches!(execution.globals[3], Value::Float(v) if (0.0..1.0).contains(&v)));
+        assert!(
+            matches!(execution.globals[4], Value::Float(v) if (std::f64::consts::PI - 0.01..std::f64::consts::PI + 0.01).contains(&v))
+        );
+    }
+
+    #[test]
+    fn teksto_module_works() {
+        let execution = run(
+            "ang x = std.teksto.gawingMalalaki(\"abc\")\nang y = std.teksto.hatiin(\"a,b,c\", \",\")\nang z = std.teksto.piraso(\"Kumusta\", 0, 3)\nang w = std.teksto.naglalaman(\"Kumusta\", \"mus\")",
+        );
+        assert_eq!(execution.globals[1], Value::str("ABC"));
+        assert_eq!(execution.globals[2].to_string(), "[a, b, c]");
+        assert_eq!(execution.globals[3], Value::str("Kum"));
+        assert_eq!(execution.globals[4], Value::Bool(true));
+    }
 }

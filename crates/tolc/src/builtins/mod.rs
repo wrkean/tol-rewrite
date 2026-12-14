@@ -99,6 +99,8 @@ pub fn std_module() -> Value {
     std.insert("file", file_module());
     std.insert("oras", oras_module());
     std.insert("sistema", sistema_module());
+    std.insert("math", math_module());
+    std.insert("teksto", teksto_module());
     Value::Module(Rc::new(std))
 }
 
@@ -297,6 +299,226 @@ fn sistema_kapaligiran(args: &[Value]) -> Result<Value, String> {
 fn sistema_mga_argumento(_args: &[Value]) -> Result<Value, String> {
     let args: Vec<Value> = std::env::args().map(Value::from).collect();
     Ok(list_value(args))
+}
+
+fn number_arg(args: &[Value], index: usize) -> Result<f64, String> {
+    match args.get(index) {
+        Some(Value::Int(value)) => Ok(*value as f64),
+        Some(Value::Float(value)) => Ok(*value),
+        Some(other) => Err(format!(
+            "inaasahan ang numero, nakuha ang {}",
+            other.type_name()
+        )),
+        None => Err("kulang ang argumento".to_string()),
+    }
+}
+
+fn int_arg(args: &[Value], index: usize) -> Result<i64, String> {
+    match args.get(index) {
+        Some(Value::Int(value)) => Ok(*value),
+        Some(other) => Err(format!(
+            "inaasahan ang numero, nakuha ang {}",
+            other.type_name()
+        )),
+        None => Err("kulang ang argumento".to_string()),
+    }
+}
+
+/// The `std.math` module.
+pub fn math_module() -> Value {
+    let mut math = Module::new("math");
+    math.insert("PI", Value::Float(std::f64::consts::PI));
+    math.insert("E", Value::Float(std::f64::consts::E));
+    math.insert("TAU", Value::Float(std::f64::consts::TAU));
+    math.insert("PHI", Value::Float((1.0 + 5.0_f64.sqrt()) / 2.0));
+
+    math.insert("abs", native("abs", Arity::Exact(1), math_abs));
+    math.insert("sqrt", native("sqrt", Arity::Exact(1), math_sqrt));
+    math.insert("pow", native("pow", Arity::Exact(2), math_pow));
+    math.insert("min", native("min", Arity::Exact(2), math_min));
+    math.insert("max", native("max", Arity::Exact(2), math_max));
+    math.insert("floor", native("floor", Arity::Exact(1), math_floor));
+    math.insert("ceil", native("ceil", Arity::Exact(1), math_ceil));
+    math.insert("round", native("round", Arity::Exact(1), math_round));
+    math.insert("exp", native("exp", Arity::Exact(1), math_exp));
+    math.insert("log", native("log", Arity::Exact(1), math_log));
+    math.insert("sin", native("sin", Arity::Exact(1), math_sin));
+    math.insert("cos", native("cos", Arity::Exact(1), math_cos));
+    math.insert("tan", native("tan", Arity::Exact(1), math_tan));
+    math.insert("lerp", native("lerp", Arity::Exact(3), math_lerp));
+    math.insert("random", native("random", Arity::Exact(0), math_random));
+
+    Value::Module(Rc::new(math))
+}
+
+fn math_abs(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.abs()))
+}
+
+fn math_sqrt(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.sqrt()))
+}
+
+fn math_pow(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(
+        number_arg(args, 0)?.powf(number_arg(args, 1)?),
+    ))
+}
+
+fn math_min(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.min(number_arg(args, 1)?)))
+}
+
+fn math_max(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.max(number_arg(args, 1)?)))
+}
+
+fn math_floor(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.floor()))
+}
+
+fn math_ceil(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.ceil()))
+}
+
+fn math_round(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.round()))
+}
+
+fn math_exp(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.exp()))
+}
+
+fn math_log(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.ln()))
+}
+
+fn math_sin(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.sin()))
+}
+
+fn math_cos(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.cos()))
+}
+
+fn math_tan(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(number_arg(args, 0)?.tan()))
+}
+
+fn math_lerp(args: &[Value]) -> Result<Value, String> {
+    let a = number_arg(args, 0)?;
+    let b = number_arg(args, 1)?;
+    let t = number_arg(args, 2)?;
+    Ok(Value::Float(a + (b - a) * t))
+}
+
+fn math_random(_args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(rand::random::<f64>()))
+}
+
+/// The `std.teksto` module.
+pub fn teksto_module() -> Value {
+    let mut teksto = Module::new("teksto");
+    teksto.insert(
+        "gawingMalalaki",
+        native("gawingMalalaki", Arity::Exact(1), teksto_upper),
+    );
+    teksto.insert(
+        "gawingMaliit",
+        native("gawingMaliit", Arity::Exact(1), teksto_lower),
+    );
+    teksto.insert("gupitin", native("gupitin", Arity::Exact(1), teksto_trim));
+    teksto.insert("hatiin", native("hatiin", Arity::Exact(2), teksto_split));
+    teksto.insert(
+        "palitan",
+        native("palitan", Arity::Exact(3), teksto_replace),
+    );
+    teksto.insert("piraso", native("piraso", Arity::Exact(3), teksto_slice));
+    teksto.insert(
+        "naglalaman",
+        native("naglalaman", Arity::Exact(2), teksto_contains),
+    );
+    teksto.insert(
+        "nagsisimulaSa",
+        native("nagsisimulaSa", Arity::Exact(2), teksto_starts_with),
+    );
+    teksto.insert(
+        "nagtataposSa",
+        native("nagtataposSa", Arity::Exact(2), teksto_ends_with),
+    );
+    teksto.insert("ulitin", native("ulitin", Arity::Exact(2), teksto_repeat));
+    Value::Module(Rc::new(teksto))
+}
+
+fn teksto_upper(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::from(string_arg(args, 0)?.to_uppercase()))
+}
+
+fn teksto_lower(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::from(string_arg(args, 0)?.to_lowercase()))
+}
+
+fn teksto_trim(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::from(string_arg(args, 0)?.trim()))
+}
+
+fn teksto_split(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let separator = string_arg(args, 1)?;
+    if separator.is_empty() {
+        return Err("hindi pwedeng walang laman ang separator".to_string());
+    }
+    let parts: Vec<Value> = text.split(&separator).map(Value::from).collect();
+    Ok(list_value(parts))
+}
+
+fn teksto_replace(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let from = string_arg(args, 1)?;
+    let to = string_arg(args, 2)?;
+    Ok(Value::from(text.replace(&from, &to)))
+}
+
+fn teksto_slice(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let start = int_arg(args, 1)?;
+    let end = int_arg(args, 2)?;
+    if start < 0 || end < start {
+        return Err("mali ang simula o dulo ng piraso".to_string());
+    }
+    let slice: String = text
+        .chars()
+        .skip(start as usize)
+        .take((end - start) as usize)
+        .collect();
+    Ok(Value::from(slice))
+}
+
+fn teksto_contains(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let needle = string_arg(args, 1)?;
+    Ok(Value::Bool(text.contains(&needle)))
+}
+
+fn teksto_starts_with(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let prefix = string_arg(args, 1)?;
+    Ok(Value::Bool(text.starts_with(&prefix)))
+}
+
+fn teksto_ends_with(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let suffix = string_arg(args, 1)?;
+    Ok(Value::Bool(text.ends_with(&suffix)))
+}
+
+fn teksto_repeat(args: &[Value]) -> Result<Value, String> {
+    let text = string_arg(args, 0)?;
+    let times = int_arg(args, 1)?;
+    if times < 0 {
+        return Err("hindi pwedeng negatibo ang bilang ng ulit".to_string());
+    }
+    Ok(Value::from(text.repeat(times as usize)))
 }
 
 fn format_args(args: &[Value]) -> Result<String, String> {
