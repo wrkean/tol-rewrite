@@ -53,7 +53,7 @@ pub fn run_source(source: &str) -> RunResult {
     }
 
     let vm_globals = initial_globals(&globals);
-    match Vm::new(vm_globals).run(&compiled.chunk) {
+    match Vm::new(vm_globals).run(compiled.chunk) {
         Ok(execution) => RunResult {
             diagnostics: Vec::new(),
             execution: Some(execution),
@@ -182,6 +182,34 @@ mod tests {
         assert_eq!(result.diagnostics.len(), 1);
         assert!(
             result.diagnostics[0].message.contains("hindi bababa sa 1"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn calls_functions_and_returns_values() {
+        let execution = run(
+            "paraan fib(n):\n    kung n < 2:\n        ibalik n\n    ibalik fib(n - 1) + fib(n - 2)\nang x = fib(10)",
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(55)
+        );
+    }
+
+    #[test]
+    fn functions_return_null_by_default() {
+        let execution = run("paraan f():\n    ang x = 1\nang y = f()");
+        assert_eq!(execution.globals[analyzer::PRELUDE.len() + 1], Value::Null);
+    }
+
+    #[test]
+    fn reports_arity_mismatch() {
+        let result = run_source("paraan f(a):\n    ibalik a\nf()");
+        assert_eq!(result.diagnostics.len(), 1);
+        assert!(
+            result.diagnostics[0].message.contains("tumatanggap"),
             "{:?}",
             result.diagnostics
         );

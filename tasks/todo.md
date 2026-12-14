@@ -150,7 +150,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
 ## Phase 2: Language core
 
-- [ ] **Task 9: Functions, calls, and `ibalik`**
+- [x] **Task 9: Functions, calls, and `ibalik`**
 
   **Description:** Compile `paraan` declarations, calls, parameters, frames, and `ibalik`.
 

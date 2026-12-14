@@ -1,12 +1,14 @@
 //! Bytecode generation.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::diagnostics::{Diagnostic, Span};
 use crate::parser::ast::{
-    AssignOp, BinaryOp, Block, Expr, ExprKind, Program, Stmt, StmtKind, UnaryOp,
+    AssignOp, BinaryOp, Block, Expr, ExprKind, Function as AstFunction, Program, Stmt, StmtKind,
+    UnaryOp,
 };
-use crate::vm::{chunk::Chunk, opcode::OpCode, value::Value};
+use crate::vm::{chunk::Chunk, function::Function as VmFunction, opcode::OpCode, value::Value};
 
 /// The result of compiling a program.
 #[derive(Debug, Default)]
@@ -304,8 +306,21 @@ impl Compiler {
                 }
                 self.emit(OpCode::Return, stmt.span.clone());
             }
-            StmtKind::Function(_) => {
-                self.unsupported(stmt.span.clone(), "ang `paraan`");
+            StmtKind::Function(function) => {
+                let compiled = self.compile_function(function);
+                let index = self.chunk.add_constant(Value::Function(compiled));
+                self.emit(OpCode::Constant, stmt.span.clone());
+                self.emit_u16(index, stmt.span.clone());
+
+                if self.scope_depth == 0 {
+                    if let Some(global) = self.resolve_global(&function.name) {
+                        self.emit(OpCode::SetGlobal, stmt.span.clone());
+                        self.emit_u16(global, stmt.span.clone());
+                        self.emit(OpCode::Pop, stmt.span.clone());
+                    }
+                } else {
+                    self.declare_local(&function.name);
+                }
             }
             StmtKind::Class { .. } => {
                 self.unsupported(stmt.span.clone(), "ang `klase`");
@@ -322,6 +337,44 @@ impl Compiler {
     fn block(&mut self, block: &Block) {
         for stmt in &block.statements {
             self.statement(stmt);
+        }
+    }
+
+    /// Compile a function body into its own chunk.
+    fn compile_function(&mut self, function: &AstFunction) -> Rc<VmFunction> {
+        let mut compiler = self.nested();
+
+        // Slot 0 is the callee itself.
+        compiler.locals.push(Local {
+            name: String::new(),
+            depth: 0,
+        });
+        for param in &function.params {
+            compiler.declare_local(&param.name);
+        }
+
+        compiler.begin_scope();
+        compiler.block(&function.body);
+        compiler.end_scope(function.body.span.clone());
+        compiler.emit(OpCode::Null, function.span.clone());
+        compiler.emit(OpCode::Return, function.span.clone());
+
+        self.diagnostics.append(&mut compiler.diagnostics);
+        Rc::new(VmFunction::new(
+            function.name.clone(),
+            function.params.len(),
+            compiler.chunk,
+        ))
+    }
+
+    fn nested(&self) -> Self {
+        Self {
+            chunk: Chunk::default(),
+            globals: self.globals.clone(),
+            locals: Vec::new(),
+            scope_depth: 0,
+            loops: Vec::new(),
+            diagnostics: Vec::new(),
         }
     }
 

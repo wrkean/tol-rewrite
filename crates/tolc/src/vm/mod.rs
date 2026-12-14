@@ -1,13 +1,19 @@
 //! The stack-based bytecode virtual machine.
 
 pub mod chunk;
+pub mod function;
 pub mod opcode;
 pub mod value;
 
+use std::rc::Rc;
+
 use crate::diagnostics::Span;
 use chunk::Chunk;
+use function::Function;
 use opcode::OpCode;
 use value::Value;
+
+const MAX_FRAMES: usize = 256;
 
 /// An error raised while executing bytecode.
 #[derive(Debug, Clone)]
@@ -35,11 +41,17 @@ pub struct VmResult {
     pub globals: Vec<Value>,
 }
 
-/// A stack-based virtual machine over a single script frame.
+struct Frame {
+    function: Rc<Function>,
+    ip: usize,
+    base: usize,
+}
+
+/// A stack-based virtual machine.
 pub struct Vm {
     stack: Vec<Value>,
     globals: Vec<Value>,
-    base: usize,
+    frames: Vec<Frame>,
 }
 
 impl Vm {
@@ -47,15 +59,23 @@ impl Vm {
         Self {
             stack: Vec::new(),
             globals,
-            base: 0,
+            frames: Vec::new(),
         }
     }
 
     /// Run a chunk to completion.
-    pub fn run(mut self, chunk: &Chunk) -> Result<VmResult, RuntimeError> {
+    pub fn run(mut self, chunk: Chunk) -> Result<VmResult, RuntimeError> {
+        let script = Rc::new(Function::new("script", 0, chunk));
+        self.frames.push(Frame {
+            function: script,
+            ip: 0,
+            base: 0,
+        });
         let mut ip = 0usize;
 
         loop {
+            let function = self.frames.last().expect("frame").function.clone();
+            let chunk = &function.chunk;
             let offset = ip;
             let span = || chunk.span_at(offset);
             let Some(byte) = chunk.code().get(ip).copied() else {
@@ -82,7 +102,7 @@ impl Vm {
 
                 OpCode::GetLocal => {
                     let slot = read_byte(chunk, &mut ip) as usize;
-                    let index = self.base + slot;
+                    let index = self.frame_base() + slot;
                     let value = self.stack.get(index).cloned().ok_or_else(|| {
                         runtime_error(span(), format!("wala ang local na slot {slot}"))
                     })?;
@@ -91,7 +111,7 @@ impl Vm {
                 OpCode::SetLocal => {
                     let slot = read_byte(chunk, &mut ip) as usize;
                     let value = self.peek(&span())?.clone();
-                    let index = self.base + slot;
+                    let index = self.frame_base() + slot;
                     let Some(target) = self.stack.get_mut(index) else {
                         return Err(runtime_error(
                             span(),
@@ -227,15 +247,36 @@ impl Vm {
                         .checked_sub(argc + 1)
                         .ok_or_else(|| runtime_error(span(), "kulang ang laman ng stack"))?;
                     let callee = self.stack[callee_index].clone();
-                    let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
-                    self.stack.truncate(callee_index);
 
                     match callee {
                         Value::NativeFunction(function) => {
+                            let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
+                            self.stack.truncate(callee_index);
                             let result = function
                                 .call(&args)
                                 .map_err(|message| runtime_error(span(), message))?;
                             self.push(result);
+                        }
+                        Value::Function(function) => {
+                            if argc != function.arity {
+                                return Err(runtime_error(
+                                    span(),
+                                    format!(
+                                        "ang `{}` ay tumatanggap ng {} na argumento, nakuha ang {argc}",
+                                        function.name, function.arity
+                                    ),
+                                ));
+                            }
+                            if self.frames.len() >= MAX_FRAMES {
+                                return Err(runtime_error(span(), "sobrang lalim ng tawag"));
+                            }
+                            self.frames.last_mut().expect("frame").ip = ip;
+                            self.frames.push(Frame {
+                                function,
+                                ip: 0,
+                                base: callee_index,
+                            });
+                            ip = 0;
                         }
                         other => {
                             return Err(runtime_error(
@@ -247,11 +288,20 @@ impl Vm {
                 }
                 OpCode::Return => {
                     let value = self.pop(&span())?;
-                    return Ok(VmResult {
-                        value,
-                        stack: self.stack,
-                        globals: self.globals,
-                    });
+                    let frame = self.frames.pop().expect("frame");
+                    self.stack.truncate(frame.base);
+                    self.push(value);
+
+                    if let Some(caller) = self.frames.last() {
+                        ip = caller.ip;
+                    } else {
+                        let value = self.stack.pop().unwrap_or(Value::Null);
+                        return Ok(VmResult {
+                            value,
+                            stack: self.stack,
+                            globals: self.globals,
+                        });
+                    }
                 }
             }
         }
@@ -259,6 +309,10 @@ impl Vm {
 
     fn push(&mut self, value: Value) {
         self.stack.push(value);
+    }
+
+    fn frame_base(&self) -> usize {
+        self.frames.last().map_or(0, |frame| frame.base)
     }
 
     fn pop(&mut self, span: &Span) -> Result<Value, RuntimeError> {
@@ -298,7 +352,7 @@ mod tests {
     use super::*;
 
     fn run(chunk: &Chunk) -> Result<VmResult, RuntimeError> {
-        Vm::new(Vec::new()).run(chunk)
+        Vm::new(Vec::new()).run(chunk.clone())
     }
 
     #[test]
