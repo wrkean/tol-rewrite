@@ -7,6 +7,8 @@
 
 use std::{error::Error, fmt};
 
+pub mod theme;
+
 /// A byte range into a source file.
 pub type Span = std::ops::Range<usize>;
 
@@ -21,9 +23,9 @@ pub enum Severity {
 impl Severity {
     fn label(self) -> &'static str {
         match self {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-            Severity::Note => "note",
+            Severity::Error => "mali",
+            Severity::Warning => "babala",
+            Severity::Note => "paalala",
         }
     }
 
@@ -126,9 +128,9 @@ impl Diagnostic {
         use std::io::IsTerminal;
 
         let theme = if std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none() {
-            miette::GraphicalTheme::unicode()
+            theme::tol_theme(true)
         } else {
-            miette::GraphicalTheme::unicode_nocolor()
+            theme::tol_theme(false)
         };
         let handler = miette::GraphicalReportHandler::new_themed(theme);
         let mut out = String::new();
@@ -220,6 +222,16 @@ mod tests {
         let diagnostic = Diagnostic::warning("m").with_label(2..5, "l");
         assert_eq!(diagnostic.labels[0].span, 2..5);
         assert_eq!(diagnostic.severity, Severity::Warning);
+    }
+
+    #[test]
+    fn renders_with_the_tol_theme() {
+        let rendered = Diagnostic::error("may mali")
+            .with_label(0..3, "dito")
+            .render("test.tol", "abc");
+        assert!(rendered.contains("Mali:"), "{rendered}");
+        assert!(rendered.contains('┏'), "{rendered}");
+        assert!(rendered.contains('┗'), "{rendered}");
     }
 
     #[test]
