@@ -1,0 +1,12 @@
+[package]
+name = "tol"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "tol"
+path = "src/main.rs"
+
+[dependencies]
+tolc = { path = "../tolc" }
+clap.workspace = true
