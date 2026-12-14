@@ -2,7 +2,7 @@
 
 use crate::{
     analyzer::{self, Analysis},
-    codegen,
+    builtins, codegen,
     diagnostics::Diagnostic,
     lexer, parser,
     vm::{Vm, VmResult, value::Value},
@@ -52,7 +52,7 @@ pub fn run_source(source: &str) -> RunResult {
         };
     }
 
-    let vm_globals = vec![Value::Null; globals.len()];
+    let vm_globals = initial_globals(&globals);
     match Vm::new(vm_globals).run(&compiled.chunk) {
         Ok(execution) => RunResult {
             diagnostics: Vec::new(),
@@ -76,6 +76,17 @@ fn global_names(analysis: &Analysis) -> Vec<String> {
         .collect();
     names.extend(analysis.globals.iter().cloned());
     names
+}
+
+/// The initial value of each global slot.
+fn initial_globals(names: &[String]) -> Vec<Value> {
+    names
+        .iter()
+        .map(|name| match name.as_str() {
+            "std" => builtins::std_module(),
+            _ => Value::Null,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -157,6 +168,23 @@ mod tests {
         assert_eq!(result.diagnostics.len(), 1);
         assert!(result.diagnostics[0].message.contains("`-`"));
         assert!(!result.diagnostics[0].labels.is_empty());
+    }
+
+    #[test]
+    fn resolves_std_modules() {
+        let execution = run("ang x = std.io");
+        assert!(matches!(first_user_global(&execution), Value::Module(_)));
+    }
+
+    #[test]
+    fn calls_native_functions() {
+        let result = run_source("std.io.isulatln()");
+        assert_eq!(result.diagnostics.len(), 1);
+        assert!(
+            result.diagnostics[0].message.contains("hindi bababa sa 1"),
+            "{:?}",
+            result.diagnostics
+        );
     }
 
     #[test]

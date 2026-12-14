@@ -119,6 +119,26 @@ impl Vm {
                     *target = value;
                 }
 
+                OpCode::GetField => {
+                    let index = read_u16(chunk, &mut ip);
+                    let name = match chunk.constant(index) {
+                        Some(Value::Str(name)) => name.to_string(),
+                        _ => return Err(runtime_error(span(), "mali ang pangalan ng field")),
+                    };
+                    let object = self.pop(&span())?;
+                    let field = match &object {
+                        Value::Module(module) => module.get(&name).cloned(),
+                        _ => None,
+                    };
+                    let field = field.ok_or_else(|| {
+                        runtime_error(
+                            span(),
+                            format!("wala ang `{name}` sa {}", object.type_name()),
+                        )
+                    })?;
+                    self.push(field);
+                }
+
                 OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::Div | OpCode::Mod => {
                     let right = self.pop(&span())?;
                     let left = self.pop(&span())?;
@@ -200,7 +220,30 @@ impl Vm {
                 }
 
                 OpCode::Call => {
-                    return Err(runtime_error(span(), "hindi pa sinusuportahan ang tawag"));
+                    let argc = read_byte(chunk, &mut ip) as usize;
+                    let callee_index = self
+                        .stack
+                        .len()
+                        .checked_sub(argc + 1)
+                        .ok_or_else(|| runtime_error(span(), "kulang ang laman ng stack"))?;
+                    let callee = self.stack[callee_index].clone();
+                    let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
+                    self.stack.truncate(callee_index);
+
+                    match callee {
+                        Value::NativeFunction(function) => {
+                            let result = function
+                                .call(&args)
+                                .map_err(|message| runtime_error(span(), message))?;
+                            self.push(result);
+                        }
+                        other => {
+                            return Err(runtime_error(
+                                span(),
+                                format!("hindi pwedeng tawagin ang {}", other.type_name()),
+                            ));
+                        }
+                    }
                 }
                 OpCode::Return => {
                     let value = self.pop(&span())?;

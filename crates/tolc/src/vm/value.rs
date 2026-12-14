@@ -7,6 +7,8 @@
 
 use std::{cmp::Ordering, fmt, rc::Rc};
 
+use crate::builtins::{Module, NativeFunction};
+
 /// A Tol runtime value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -15,6 +17,8 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(Rc<str>),
+    NativeFunction(Rc<NativeFunction>),
+    Module(Rc<Module>),
 }
 
 impl Value {
@@ -31,6 +35,8 @@ impl Value {
             Value::Int(_) => "numero",
             Value::Float(_) => "lutang",
             Value::Str(_) => "teksto",
+            Value::NativeFunction(_) => "paraang native",
+            Value::Module(_) => "module",
         }
     }
 
@@ -176,6 +182,8 @@ impl fmt::Display for Value {
             Value::Int(value) => write!(f, "{value}"),
             Value::Float(value) => write!(f, "{value}"),
             Value::Str(value) => f.write_str(value),
+            Value::NativeFunction(function) => write!(f, "<paraan {}>", function.name),
+            Value::Module(module) => write!(f, "<module {}>", module.name),
         }
     }
 }

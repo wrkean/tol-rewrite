@@ -26,6 +26,9 @@ pub enum OpCode {
     GetGlobal,
     /// Store the top of the stack in a global: `u16` index.
     SetGlobal,
+    /// Replace the top of the stack with a field of the value below it:
+    /// `u16` index of the field name in the constant pool.
+    GetField,
 
     Add,
     Sub,
@@ -75,6 +78,7 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::SetLocal as u8 => Self::SetLocal,
             b if b == Self::GetGlobal as u8 => Self::GetGlobal,
             b if b == Self::SetGlobal as u8 => Self::SetGlobal,
+            b if b == Self::GetField as u8 => Self::GetField,
             b if b == Self::Add as u8 => Self::Add,
             b if b == Self::Sub as u8 => Self::Sub,
             b if b == Self::Mul as u8 => Self::Mul,
@@ -114,6 +118,7 @@ mod tests {
             OpCode::SetLocal,
             OpCode::GetGlobal,
             OpCode::SetGlobal,
+            OpCode::GetField,
             OpCode::Add,
             OpCode::Sub,
             OpCode::Mul,

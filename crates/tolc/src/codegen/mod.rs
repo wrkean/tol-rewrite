@@ -352,8 +352,28 @@ impl Compiler {
             ExprKind::Assign { target, op, value } => {
                 self.assign(target, *op, value, expr.span.clone());
             }
-            ExprKind::Call { .. } => self.unsupported(expr.span.clone(), "ang tawag sa paraan"),
-            ExprKind::Field { .. } => self.unsupported(expr.span.clone(), "ang field access"),
+            ExprKind::Call { callee, args } => {
+                self.expression(callee);
+                for arg in args {
+                    self.expression(arg);
+                }
+                if let Ok(argc) = u8::try_from(args.len()) {
+                    self.emit(OpCode::Call, expr.span.clone());
+                    self.emit_byte(argc, expr.span.clone());
+                } else {
+                    self.diagnostics
+                        .push(Diagnostic::error("sobra ang argumento").with_label(
+                            expr.span.clone(),
+                            "hindi kaya ang ganito karaming argumento",
+                        ));
+                }
+            }
+            ExprKind::Field { object, name } => {
+                self.expression(object);
+                let index = self.chunk.add_constant(Value::str(name));
+                self.emit(OpCode::GetField, expr.span.clone());
+                self.emit_u16(index, expr.span.clone());
+            }
             ExprKind::Index { .. } => self.unsupported(expr.span.clone(), "ang index access"),
             ExprKind::Range { .. } => self.unsupported(expr.span.clone(), "ang range"),
             ExprKind::Lambda { .. } => self.unsupported(expr.span.clone(), "ang lambda"),

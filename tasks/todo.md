@@ -124,7 +124,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 8: Builtin registry, `std.io`, and the CLI `takbo` command**
+- [x] **Task 8: Builtin registry, `std.io`, and the CLI `takbo` command**
 
   **Description:** Add a declarative builtin registry, `std.io.isulat`/`isulatln`/`input`, and wire `tol takbo <file>` end to end.
 
