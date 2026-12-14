@@ -107,7 +107,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 7: Codegen and VM for expressions, variables, and control flow**
+- [x] **Task 7: Codegen and VM for expressions, variables, and control flow**
 
   **Description:** Compile and execute expressions, `ang`, assignment, arithmetic, comparisons, `kung`, and `habang`.
 

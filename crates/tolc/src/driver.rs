@@ -1,3 +1,168 @@
 //! Orchestrates loading, compiling, and running a program.
 
-// Implemented in Task 7.
+use crate::{
+    analyzer::{self, Analysis},
+    codegen,
+    diagnostics::Diagnostic,
+    lexer, parser,
+    vm::{Vm, VmResult, value::Value},
+};
+
+/// The result of running a source file.
+#[derive(Debug, Default)]
+pub struct RunResult {
+    pub diagnostics: Vec<Diagnostic>,
+    pub execution: Option<VmResult>,
+}
+
+/// Lex, parse, analyze, compile, and run a source string.
+///
+/// Stops at the first stage that produces diagnostics.
+pub fn run_source(source: &str) -> RunResult {
+    let lexed = lexer::lex(source);
+    if !lexed.diagnostics.is_empty() {
+        return RunResult {
+            diagnostics: lexed.diagnostics,
+            execution: None,
+        };
+    }
+
+    let parsed = parser::parse(lexed.tokens);
+    if !parsed.diagnostics.is_empty() {
+        return RunResult {
+            diagnostics: parsed.diagnostics,
+            execution: None,
+        };
+    }
+
+    let analysis = analyzer::analyze(&parsed.program);
+    if !analysis.diagnostics.is_empty() {
+        return RunResult {
+            diagnostics: analysis.diagnostics,
+            execution: None,
+        };
+    }
+
+    let globals = global_names(&analysis);
+    let compiled = codegen::compile(&parsed.program, &globals);
+    if !compiled.diagnostics.is_empty() {
+        return RunResult {
+            diagnostics: compiled.diagnostics,
+            execution: None,
+        };
+    }
+
+    let vm_globals = vec![Value::Null; globals.len()];
+    match Vm::new(vm_globals).run(&compiled.chunk) {
+        Ok(execution) => RunResult {
+            diagnostics: Vec::new(),
+            execution: Some(execution),
+        },
+        Err(error) => RunResult {
+            diagnostics: vec![
+                Diagnostic::error(error.message).with_label(error.span, "dito nangyari"),
+            ],
+            execution: None,
+        },
+    }
+}
+
+/// The global slot names, in slot order: prelude names first, then user
+/// declarations.
+fn global_names(analysis: &Analysis) -> Vec<String> {
+    let mut names: Vec<String> = analyzer::PRELUDE
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
+    names.extend(analysis.globals.iter().cloned());
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(source: &str) -> VmResult {
+        let result = run_source(source);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        result.execution.expect("execution")
+    }
+
+    fn first_user_global(execution: &VmResult) -> &Value {
+        &execution.globals[analyzer::PRELUDE.len()]
+    }
+
+    #[test]
+    fn evaluates_arithmetic_into_a_global() {
+        let execution = run("ang x = 1 + 2 * 3");
+        assert_eq!(first_user_global(&execution), &Value::Int(7));
+    }
+
+    #[test]
+    fn evaluates_if_else() {
+        let execution = run("ang x = 0\nkung mali:\n    x = 1\nkungwala:\n    x = 2");
+        assert_eq!(first_user_global(&execution), &Value::Int(2));
+    }
+
+    #[test]
+    fn evaluates_else_if() {
+        let execution =
+            run("ang x = 0\nkung mali:\n    x = 1\nkundi totoo:\n    x = 2\nkungwala:\n    x = 3");
+        assert_eq!(first_user_global(&execution), &Value::Int(2));
+    }
+
+    #[test]
+    fn evaluates_while_loop() {
+        let execution = run("ang x = 0\nhabang x < 3:\n    x += 1");
+        assert_eq!(first_user_global(&execution), &Value::Int(3));
+    }
+
+    #[test]
+    fn evaluates_break() {
+        let execution =
+            run("ang x = 0\nhabang totoo:\n    x += 1\n    kung x == 2:\n        biyakin");
+        assert_eq!(first_user_global(&execution), &Value::Int(2));
+    }
+
+    #[test]
+    fn evaluates_continue() {
+        let execution = run(
+            "ang x = 0\nang y = 0\nhabang x < 5:\n    x += 1\n    kung x == 3:\n        ituloy\n    y += 1",
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(4)
+        );
+    }
+
+    #[test]
+    fn short_circuits_and_or() {
+        let execution = run("ang x = mali at (1 / 0)\nang y = totoo o (1 / 0)");
+        assert_eq!(first_user_global(&execution), &Value::Bool(false));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn reads_block_locals() {
+        let execution = run("ang x = 0\nkung totoo:\n    ang y = 5\n    x = y");
+        assert_eq!(first_user_global(&execution), &Value::Int(5));
+    }
+
+    #[test]
+    fn reports_runtime_type_errors() {
+        let result = run_source("ang x = \"a\" - 1");
+        assert_eq!(result.diagnostics.len(), 1);
+        assert!(result.diagnostics[0].message.contains("`-`"));
+        assert!(!result.diagnostics[0].labels.is_empty());
+    }
+
+    #[test]
+    fn reports_undefined_names_before_running() {
+        let result = run_source("x = 1");
+        assert!(result.diagnostics[0].message.contains("hindi kilala"));
+        assert!(result.execution.is_none());
+    }
+}

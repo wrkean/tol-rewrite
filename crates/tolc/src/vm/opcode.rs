@@ -46,6 +46,8 @@ pub enum OpCode {
     Jump,
     /// Pop and jump if the value is `mali`: `u16` absolute target.
     JumpIfFalse,
+    /// Pop and jump if the value is `totoo`: `u16` absolute target.
+    JumpIfTrue,
 
     /// Call a function: `u8` argument count.
     Call,
@@ -56,6 +58,43 @@ pub enum OpCode {
 impl From<OpCode> for u8 {
     fn from(op: OpCode) -> Self {
         op as u8
+    }
+}
+
+impl TryFrom<u8> for OpCode {
+    type Error = u8;
+
+    fn try_from(byte: u8) -> Result<Self, Self::Error> {
+        Ok(match byte {
+            b if b == Self::Constant as u8 => Self::Constant,
+            b if b == Self::Null as u8 => Self::Null,
+            b if b == Self::True as u8 => Self::True,
+            b if b == Self::False as u8 => Self::False,
+            b if b == Self::Pop as u8 => Self::Pop,
+            b if b == Self::GetLocal as u8 => Self::GetLocal,
+            b if b == Self::SetLocal as u8 => Self::SetLocal,
+            b if b == Self::GetGlobal as u8 => Self::GetGlobal,
+            b if b == Self::SetGlobal as u8 => Self::SetGlobal,
+            b if b == Self::Add as u8 => Self::Add,
+            b if b == Self::Sub as u8 => Self::Sub,
+            b if b == Self::Mul as u8 => Self::Mul,
+            b if b == Self::Div as u8 => Self::Div,
+            b if b == Self::Mod as u8 => Self::Mod,
+            b if b == Self::Neg as u8 => Self::Neg,
+            b if b == Self::Not as u8 => Self::Not,
+            b if b == Self::Equal as u8 => Self::Equal,
+            b if b == Self::NotEqual as u8 => Self::NotEqual,
+            b if b == Self::Greater as u8 => Self::Greater,
+            b if b == Self::GreaterEqual as u8 => Self::GreaterEqual,
+            b if b == Self::Less as u8 => Self::Less,
+            b if b == Self::LessEqual as u8 => Self::LessEqual,
+            b if b == Self::Jump as u8 => Self::Jump,
+            b if b == Self::JumpIfFalse as u8 => Self::JumpIfFalse,
+            b if b == Self::JumpIfTrue as u8 => Self::JumpIfTrue,
+            b if b == Self::Call as u8 => Self::Call,
+            b if b == Self::Return as u8 => Self::Return,
+            other => return Err(other),
+        })
     }
 }
 
@@ -90,6 +129,7 @@ mod tests {
             OpCode::LessEqual,
             OpCode::Jump,
             OpCode::JumpIfFalse,
+            OpCode::JumpIfTrue,
             OpCode::Call,
             OpCode::Return,
         ];

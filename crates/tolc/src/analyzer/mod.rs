@@ -14,7 +14,7 @@ use crate::diagnostics::{Diagnostic, Span};
 use crate::parser::ast::{Block, Expr, ExprKind, Function, Program, Stmt, StmtKind};
 
 /// Names that are always in scope.
-const PRELUDE: &[&str] = &["std", "Lista"];
+pub const PRELUDE: &[&str] = &["std", "Lista"];
 
 /// The result of analyzing a program.
 #[derive(Debug, Default)]
