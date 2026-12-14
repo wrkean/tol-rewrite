@@ -898,6 +898,13 @@ impl Vm {
                 )),
             },
             Value::Instance(instance) => {
+                // An instance field shadows a class method, and calling it does
+                // not bind `sarili` (it was not defined as a method).
+                let field = instance.borrow().get(name).cloned();
+                if let Some(field) = field {
+                    return self.call_value(field, args, span);
+                }
+
                 let class = instance.borrow().class.clone();
                 let method = class.method(name).cloned().ok_or_else(|| {
                     runtime_error(

@@ -994,6 +994,22 @@ mod tests {
     }
 
     #[test]
+    fn session_instance_fields_can_hold_functions() {
+        let mut session = Session::new();
+        for input in [
+            "paraan helloworld():\n    ibalik 7",
+            "klase Bago",
+            "ang klas = Bago()",
+            "klas.helloworld = helloworld",
+        ] {
+            let result = session.eval(input);
+            assert!(result.diagnostics.is_empty(), "{input}: {result:?}");
+        }
+
+        assert_eq!(session.eval("klas.helloworld()").value, Some(Value::Int(7)));
+    }
+
+    #[test]
     fn teksto_module_works() {
         let execution = run(
             "kunin teksto\nang x = teksto.gawingMalalaki(\"abc\")\nang y = teksto.hatiin(\"a,b,c\", \",\")\nang z = teksto.piraso(\"Kumusta\", 0, 3)\nang w = teksto.naglalaman(\"Kumusta\", \"mus\")",
