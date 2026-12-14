@@ -154,21 +154,32 @@ impl Compiler {
     }
 
     fn patch_jump(&mut self, offset: usize) {
-        let target = u16::try_from(self.current().chunk.len()).expect("chunk too large");
-        self.current_mut().chunk.patch_u16(offset, target);
+        match u16::try_from(self.current().chunk.len()) {
+            Ok(target) => self.current_mut().chunk.patch_u16(offset, target),
+            Err(_) => self.diagnostics.push(
+                Diagnostic::error("sobrang haba ng isang bahagi ng programa")
+                    .with_help("hatiin ang code sa mas maliliit na paraan"),
+            ),
+        }
     }
 
     fn emit_loop(&mut self, target: usize, span: Span) {
+        let target = match u16::try_from(target) {
+            Ok(target) => target,
+            Err(_) => {
+                self.diagnostics.push(
+                    Diagnostic::error("sobrang haba ng isang bahagi ng programa")
+                        .with_help("hatiin ang code sa mas maliliit na paraan"),
+                );
+                u16::MAX
+            }
+        };
         self.emit(OpCode::Jump, span.clone());
-        let target = u16::try_from(target).expect("chunk too large");
         self.emit_u16(target, span);
     }
 
     fn emit_closure(&mut self, function: Rc<VmFunction>, upvalues: &[UpvalueSource], span: Span) {
-        let index = self
-            .current_mut()
-            .chunk
-            .add_constant(Value::Function(function));
+        let index = self.constant_index(Value::Function(function), span.clone());
         self.emit(OpCode::Closure, span.clone());
         self.emit_u16(index, span.clone());
         for source in upvalues {
@@ -464,15 +475,12 @@ impl Compiler {
                     self.emit_closure(compiled, &upvalues, method.span.clone());
                 }
 
-                let name_index = self.current_mut().chunk.add_constant(Value::str(name));
+                let name_index = self.constant_index(Value::str(name), stmt.span.clone());
                 self.emit(OpCode::Class, stmt.span.clone());
                 self.emit_u16(name_index, stmt.span.clone());
                 self.emit_byte(methods.len() as u8, stmt.span.clone());
                 for method in methods {
-                    let index = self
-                        .current_mut()
-                        .chunk
-                        .add_constant(Value::str(&method.name));
+                    let index = self.constant_index(Value::str(&method.name), stmt.span.clone());
                     self.emit_u16(index, stmt.span.clone());
                 }
 
@@ -639,7 +647,7 @@ impl Compiler {
                         self.expression(arg);
                     }
                     if let Ok(argc) = u8::try_from(args.len()) {
-                        let index = self.current_mut().chunk.add_constant(Value::str(name));
+                        let index = self.constant_index(Value::str(name), expr.span.clone());
                         self.emit(OpCode::Invoke, expr.span.clone());
                         self.emit_u16(index, expr.span.clone());
                         self.emit_byte(argc, expr.span.clone());
@@ -670,7 +678,7 @@ impl Compiler {
             }
             ExprKind::Field { object, name } => {
                 self.expression(object);
-                let index = self.current_mut().chunk.add_constant(Value::str(name));
+                let index = self.constant_index(Value::str(name), expr.span.clone());
                 self.emit(OpCode::GetField, expr.span.clone());
                 self.emit_u16(index, expr.span.clone());
             }
@@ -714,8 +722,21 @@ impl Compiler {
         }
     }
 
+    fn constant_index(&mut self, value: Value, span: Span) -> u16 {
+        match self.current_mut().chunk.add_constant(value) {
+            Some(index) => index,
+            None => {
+                self.diagnostics.push(
+                    Diagnostic::error("sobra ang constant sa isang bahagi ng programa")
+                        .with_label(span, "hindi na kaya ng bytecode"),
+                );
+                0
+            }
+        }
+    }
+
     fn emit_constant(&mut self, value: Value, span: Span) {
-        let index = self.current_mut().chunk.add_constant(value);
+        let index = self.constant_index(value, span.clone());
         self.emit(OpCode::Constant, span.clone());
         self.emit_u16(index, span);
     }
@@ -812,7 +833,7 @@ impl Compiler {
             ExprKind::Field { object, name } if op == AssignOp::Assign => {
                 self.expression(object);
                 self.expression(value);
-                let index = self.current_mut().chunk.add_constant(Value::str(name));
+                let index = self.constant_index(Value::str(name), span.clone());
                 self.emit(OpCode::SetField, span.clone());
                 self.emit_u16(index, span);
             }

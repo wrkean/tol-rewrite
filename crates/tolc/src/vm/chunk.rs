@@ -48,11 +48,11 @@ impl Chunk {
         self.code[offset + 1] = (value & 0xff) as u8;
     }
 
-    /// Add a constant and return its index.
-    pub fn add_constant(&mut self, value: Value) -> u16 {
-        let index = u16::try_from(self.constants.len()).expect("constant pool overflow");
+    /// Add a constant and return its index, or `None` when the pool is full.
+    pub fn add_constant(&mut self, value: Value) -> Option<u16> {
+        let index = u16::try_from(self.constants.len()).ok()?;
         self.constants.push(value);
-        index
+        Some(index)
     }
 
     pub fn code(&self) -> &[u8] {
@@ -93,7 +93,7 @@ mod tests {
     fn writes_code_constants_and_spans() {
         let mut chunk = Chunk::default();
         chunk.write(OpCode::Constant, 0..3);
-        let index = chunk.add_constant(Value::Int(42));
+        let index = chunk.add_constant(Value::Int(42)).expect("constant");
         chunk.write_u16(index, 0..3);
         chunk.write(OpCode::Return, 10..16);
 

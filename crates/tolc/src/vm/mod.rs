@@ -1050,10 +1050,10 @@ mod tests {
     fn adds_numbers() {
         let mut chunk = Chunk::default();
         chunk.write(OpCode::Constant, 0..1);
-        let one = chunk.add_constant(Value::Int(1));
+        let one = chunk.add_constant(Value::Int(1)).expect("constant");
         chunk.write_u16(one, 0..1);
         chunk.write(OpCode::Constant, 2..3);
-        let two = chunk.add_constant(Value::Int(2));
+        let two = chunk.add_constant(Value::Int(2)).expect("constant");
         chunk.write_u16(two, 2..3);
         chunk.write(OpCode::Add, 4..9);
         chunk.write(OpCode::Return, 4..9);
@@ -1083,10 +1083,10 @@ mod tests {
     fn reports_invalid_operands_with_span() {
         let mut chunk = Chunk::default();
         chunk.write(OpCode::Constant, 5..10);
-        let text = chunk.add_constant(Value::str("a"));
+        let text = chunk.add_constant(Value::str("a")).expect("constant");
         chunk.write_u16(text, 5..10);
         chunk.write(OpCode::Constant, 11..13);
-        let one = chunk.add_constant(Value::Int(1));
+        let one = chunk.add_constant(Value::Int(1)).expect("constant");
         chunk.write_u16(one, 11..13);
         chunk.write(OpCode::Sub, 14..20);
         chunk.write(OpCode::Return, 14..20);
