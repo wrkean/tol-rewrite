@@ -22,7 +22,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Small
 
-- [ ] **Task 2: Diagnostics and spans**
+- [x] **Task 2: Diagnostics and spans**
 
   **Description:** Define `Span`, `Diagnostic` (severity, message, labels), and `miette` rendering. User-facing messages are Tagalog.
 
