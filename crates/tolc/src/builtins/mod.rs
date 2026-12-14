@@ -3,9 +3,9 @@
 //! A module is declared once, here, with its name, arity, and documentation
 //! string. Nothing else may disagree with it.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::vm::value::Value;
+use crate::vm::{list::List, value::Value};
 
 /// How many arguments a native function accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +96,9 @@ fn native(name: &'static str, arity: Arity, func: NativeFn) -> Value {
 pub fn std_module() -> Value {
     let mut std = Module::new("std");
     std.insert("io", io_module());
+    std.insert("file", file_module());
+    std.insert("oras", oras_module());
+    std.insert("sistema", sistema_module());
     Value::Module(Rc::new(std))
 }
 
@@ -127,6 +130,173 @@ fn input(_args: &[Value]) -> Result<Value, String> {
         .map_err(|error| format!("hindi mabasa ang input: {error}"))?;
     let line = line.trim_end_matches(['\n', '\r']).to_string();
     Ok(Value::from(line))
+}
+
+fn string_arg(args: &[Value], index: usize) -> Result<String, String> {
+    match args.get(index) {
+        Some(Value::Str(value)) => Ok(value.to_string()),
+        Some(other) => Err(format!(
+            "inaasahan ang teksto, nakuha ang {}",
+            other.type_name()
+        )),
+        None => Err("kulang ang argumento".to_string()),
+    }
+}
+
+fn list_value(items: Vec<Value>) -> Value {
+    Value::List(Rc::new(RefCell::new(List::new(items))))
+}
+
+/// The `std.file` module.
+pub fn file_module() -> Value {
+    let mut file = Module::new("file");
+    file.insert("isulat", native("isulat", Arity::Exact(2), file_isulat));
+    file.insert("basahin", native("basahin", Arity::Exact(1), file_basahin));
+    file.insert("idagdag", native("idagdag", Arity::Exact(2), file_idagdag));
+    file.insert(
+        "gawingDirektoryo",
+        native("gawingDirektoryo", Arity::Exact(1), file_gawing_direktoryo),
+    );
+    file.insert("ilista", native("ilista", Arity::Exact(1), file_ilista));
+    file.insert("burahin", native("burahin", Arity::Exact(1), file_burahin));
+    file.insert(
+        "burahinDirektoryo",
+        native(
+            "burahinDirektoryo",
+            Arity::Exact(1),
+            file_burahin_direktoryo,
+        ),
+    );
+    Value::Module(Rc::new(file))
+}
+
+fn file_isulat(args: &[Value]) -> Result<Value, String> {
+    let path = string_arg(args, 0)?;
+    let content = string_arg(args, 1)?;
+    std::fs::write(&path, content)
+        .map_err(|error| format!("hindi maisulat ang `{path}`: {error}"))?;
+    Ok(Value::Null)
+}
+
+fn file_basahin(args: &[Value]) -> Result<Value, String> {
+    let path = string_arg(args, 0)?;
+    let content = std::fs::read_to_string(&path)
+        .map_err(|error| format!("hindi mabasa ang `{path}`: {error}"))?;
+    Ok(Value::from(content))
+}
+
+fn file_idagdag(args: &[Value]) -> Result<Value, String> {
+    use std::io::Write;
+
+    let path = string_arg(args, 0)?;
+    let content = string_arg(args, 1)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| format!("hindi mabuksan ang `{path}`: {error}"))?;
+    file.write_all(content.as_bytes())
+        .map_err(|error| format!("hindi maisulat ang `{path}`: {error}"))?;
+    Ok(Value::Null)
+}
+
+fn file_gawing_direktoryo(args: &[Value]) -> Result<Value, String> {
+    let path = string_arg(args, 0)?;
+    std::fs::create_dir_all(&path)
+        .map_err(|error| format!("hindi magawa ang direktoryo `{path}`: {error}"))?;
+    Ok(Value::Null)
+}
+
+fn file_ilista(args: &[Value]) -> Result<Value, String> {
+    let path = string_arg(args, 0)?;
+    let entries = std::fs::read_dir(&path)
+        .map_err(|error| format!("hindi mabasa ang direktoryo `{path}`: {error}"))?;
+
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("hindi mabasa ang entry: {error}"))?;
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    names.sort();
+    Ok(list_value(names.into_iter().map(Value::from).collect()))
+}
+
+fn file_burahin(args: &[Value]) -> Result<Value, String> {
+    let path = string_arg(args, 0)?;
+    std::fs::remove_file(&path).map_err(|error| format!("hindi mabura ang `{path}`: {error}"))?;
+    Ok(Value::Null)
+}
+
+fn file_burahin_direktoryo(args: &[Value]) -> Result<Value, String> {
+    let path = string_arg(args, 0)?;
+    std::fs::remove_dir_all(&path)
+        .map_err(|error| format!("hindi mabura ang `{path}`: {error}"))?;
+    Ok(Value::Null)
+}
+
+/// The `std.oras` module.
+pub fn oras_module() -> Value {
+    let mut oras = Module::new("oras");
+    oras.insert(
+        "kasalukuyan",
+        native("kasalukuyan", Arity::Exact(0), oras_kasalukuyan),
+    );
+    oras.insert("matulog", native("matulog", Arity::Exact(1), oras_matulog));
+    Value::Module(Rc::new(oras))
+}
+
+fn oras_kasalukuyan(_args: &[Value]) -> Result<Value, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("mali ang oras ng sistema: {error}"))?;
+    Ok(Value::Float(now.as_secs_f64()))
+}
+
+fn oras_matulog(args: &[Value]) -> Result<Value, String> {
+    let seconds = match args.first() {
+        Some(Value::Int(value)) => *value as f64,
+        Some(Value::Float(value)) => *value,
+        Some(other) => {
+            return Err(format!(
+                "inaasahan ang numero, nakuha ang {}",
+                other.type_name()
+            ));
+        }
+        None => return Err("kulang ang argumento".to_string()),
+    };
+    if seconds < 0.0 {
+        return Err("hindi pwedeng negatibo ang oras".to_string());
+    }
+    std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
+    Ok(Value::Null)
+}
+
+/// The `std.sistema` module.
+pub fn sistema_module() -> Value {
+    let mut sistema = Module::new("sistema");
+    sistema.insert(
+        "kapaligiran",
+        native("kapaligiran", Arity::Exact(1), sistema_kapaligiran),
+    );
+    sistema.insert(
+        "mgaArgumento",
+        native("mgaArgumento", Arity::Exact(0), sistema_mga_argumento),
+    );
+    Value::Module(Rc::new(sistema))
+}
+
+fn sistema_kapaligiran(args: &[Value]) -> Result<Value, String> {
+    let name = string_arg(args, 0)?;
+    match std::env::var(&name) {
+        Ok(value) => Ok(Value::from(value)),
+        Err(std::env::VarError::NotPresent) => Ok(Value::Null),
+        Err(error) => Err(format!("hindi mabasa ang `{name}`: {error}")),
+    }
+}
+
+fn sistema_mga_argumento(_args: &[Value]) -> Result<Value, String> {
+    let args: Vec<Value> = std::env::args().map(Value::from).collect();
+    Ok(list_value(args))
 }
 
 fn format_args(args: &[Value]) -> Result<String, String> {

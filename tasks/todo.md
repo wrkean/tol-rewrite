@@ -260,7 +260,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 15: Stdlib: `io`, `file`, `oras`, `sistema`**
+- [x] **Task 15: Stdlib: `io`, `file`, `oras`, `sistema`**
 
   **Description:** Native modules for I/O, files, time, and system access, declared once in the registry.
 

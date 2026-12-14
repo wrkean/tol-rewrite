@@ -676,4 +676,47 @@ mod tests {
         let result = run_source("kunin /io");
         assert!(!result.diagnostics.is_empty());
     }
+
+    #[test]
+    fn file_module_round_trips() {
+        let dir = temp_dir("file");
+        let path = dir.join("halimbawa.txt").display().to_string();
+        let result = run_source(&format!(
+            "std.file.isulat(\"{path}\", \"Kumusta\")\nstd.file.idagdag(\"{path}\", \", mundo\")\nang x = std.file.basahin(\"{path}\")"
+        ));
+
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let execution = result.execution.expect("execution");
+        assert_eq!(execution.globals[1], Value::str("Kumusta, mundo"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_module_lists_and_deletes() {
+        let dir = temp_dir("file_list");
+        let path = dir.display().to_string();
+        let result = run_source(&format!(
+            "std.file.isulat(\"{path}/a.txt\", \"a\")\nstd.file.isulat(\"{path}/b.txt\", \"b\")\nang x = std.file.ilista(\"{path}\").haba()\nstd.file.burahin(\"{path}/a.txt\")\nstd.file.burahin(\"{path}/b.txt\")\nstd.file.burahinDirektoryo(\"{path}\")"
+        ));
+
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let execution = result.execution.expect("execution");
+        assert_eq!(execution.globals[1], Value::Int(2));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn system_and_time_modules_work() {
+        let result = run_source(
+            "ang x = std.oras.kasalukuyan()\nang y = std.sistema.kapaligiran(\"PATH\")\nang z = std.sistema.kapaligiran(\"TOL_WALA_TALAGA\")",
+        );
+
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let execution = result.execution.expect("execution");
+        assert!(matches!(execution.globals[1], Value::Float(_)));
+        assert!(matches!(execution.globals[2], Value::Str(_)));
+        assert_eq!(execution.globals[3], Value::Null);
+    }
 }
