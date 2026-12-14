@@ -5,3 +5,10 @@ edition.workspace = true
 
 [dependencies]
 miette.workspace = true
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+[[bench]]
+name = "value"
+harness = false

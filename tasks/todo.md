@@ -90,7 +90,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 6: Value, chunk, and opcode foundations (benchmarked)**
+- [x] **Task 6: Value, chunk, and opcode foundations (benchmarked)**
 
   **Description:** Define `Value`, `Chunk`, and `OpCode`; record the representation decision with a microbenchmark before feature work.
 

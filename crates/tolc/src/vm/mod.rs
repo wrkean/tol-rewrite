@@ -1,3 +1,5 @@
 //! The stack-based bytecode virtual machine.
 
-// Implemented in Task 6.
+pub mod chunk;
+pub mod opcode;
+pub mod value;
