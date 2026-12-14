@@ -419,13 +419,13 @@ mod tests {
 
     #[test]
     fn resolves_stdlib_modules() {
-        let execution = run("kunin io\nang x = io");
+        let execution = run("kunin file\nang x = file");
         assert!(matches!(first_user_global(&execution), Value::Module(_)));
     }
 
     #[test]
     fn all_stdlib_modules_are_reachable() {
-        for module in ["io", "file", "oras", "sistema", "math", "teksto"] {
+        for module in ["file", "oras", "sistema", "math", "teksto"] {
             let execution = run(&format!("kunin {module}\nang x = {module}"));
             assert!(
                 matches!(first_user_global(&execution), Value::Module(_)),

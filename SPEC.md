@@ -140,7 +140,7 @@ These resolve the issues raised in the design critique. Each is a proposal to ap
 ### 3. One module access rule
 
 - **The prelude holds the common I/O functions**: `isulat`, `isulatln`, and `input`, callable without a prefix.
-- **Every standard library module must be imported**: `kunin io`, `kunin file`, `kunin math`, ... and then `file.isulat(...)`. Modules: `io`, `file`, `oras`, `sistema`, `math`, `teksto`.
+- **Every standard library module must be imported**: `kunin file`, `kunin math`, ... and then `file.isulat(...)`. Modules: `file`, `oras`, `sistema`, `math`, `teksto`.
 - **`kunin` resolves stdlib names first.** A single-segment path that matches a stdlib module imports the stdlib; anything else is a user module path relative to the current file:
   - `kunin file` → the stdlib `file` module
   - `kunin my_lib` → `./my_lib.tol`

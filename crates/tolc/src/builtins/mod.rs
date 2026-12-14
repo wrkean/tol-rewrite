@@ -93,7 +93,7 @@ fn native(name: &'static str, arity: Arity, func: NativeFn) -> Value {
 }
 
 /// The names of the importable standard library modules.
-pub const MODULES: &[&str] = &["io", "file", "oras", "sistema", "math", "teksto"];
+pub const MODULES: &[&str] = &["file", "oras", "sistema", "math", "teksto"];
 
 /// Whether `name` is a standard library module.
 pub fn is_stdlib_module(name: &str) -> bool {
@@ -113,7 +113,6 @@ pub fn prelude_value(name: &str) -> Option<Value> {
 /// Every importable standard library module.
 pub fn stdlib() -> HashMap<String, Value> {
     [
-        ("io", io_module()),
         ("file", file_module()),
         ("oras", oras_module()),
         ("sistema", sistema_module()),
@@ -123,15 +122,6 @@ pub fn stdlib() -> HashMap<String, Value> {
     .into_iter()
     .map(|(name, value)| (name.to_string(), value))
     .collect()
-}
-
-/// The `std.io` module.
-pub fn io_module() -> Value {
-    let mut io = Module::new("io");
-    io.insert("isulat", native("isulat", Arity::AtLeast(1), isulat));
-    io.insert("isulatln", native("isulatln", Arity::AtLeast(1), isulatln));
-    io.insert("input", native("input", Arity::Exact(0), input));
-    Value::Module(Rc::new(io))
 }
 
 fn isulat(args: &[Value]) -> Result<Value, String> {
@@ -612,19 +602,15 @@ mod tests {
     }
 
     #[test]
-    fn io_exposes_functions() {
-        let Value::Module(io) = io_module() else {
-            panic!("expected module");
-        };
-        assert!(io.get("isulatln").is_some());
+    fn prelude_exposes_io_functions() {
+        assert!(prelude_value("isulat").is_some());
+        assert!(prelude_value("isulatln").is_some());
+        assert!(prelude_value("input").is_some());
     }
 
     #[test]
     fn arity_is_checked_before_calling() {
-        let Value::Module(io) = io_module() else {
-            panic!("expected module");
-        };
-        let Some(Value::NativeFunction(isulatln)) = io.get("isulatln") else {
+        let Some(Value::NativeFunction(isulatln)) = prelude_value("isulatln") else {
             panic!("expected native function");
         };
         let error = isulatln.call(&[]).unwrap_err();

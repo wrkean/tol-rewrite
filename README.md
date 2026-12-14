@@ -66,7 +66,7 @@ Core keywords: `ang` (let), `paraan` (function), `kung`/`kundi`/`kungwala`
 
 - `isulat`, `isulatln`, and `input` are in the prelude: call them without a prefix.
 - Every standard library module must be imported before use:
-  `kunin file` then `file.isulat(...)`. Modules: `io`, `file`, `oras`,
+  `kunin file` then `file.isulat(...)`. Modules: `file`, `oras`,
   `sistema`, `math`, `teksto`.
 - `kunin` also imports user modules relative to the current file:
   `kunin my_lib`, `kunin lib/utils`, `kunin ../shared`. A single-segment name

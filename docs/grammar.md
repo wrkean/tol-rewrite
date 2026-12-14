@@ -108,7 +108,7 @@ kunin file
 ```
 
 `kunin` takes identifier paths. A single-segment name that matches a stdlib
-module (`io`, `file`, `oras`, `sistema`, `math`, `teksto`) imports the stdlib;
+module (`file`, `oras`, `sistema`, `math`, `teksto`) imports the stdlib;
 anything else is a path relative to the current file. `isulat`, `isulatln`, and `input` are in the prelude.
 
 ```tol,error
