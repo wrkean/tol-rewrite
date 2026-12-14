@@ -2,15 +2,16 @@
 #
 # Bahagi na ng `std` ang lahat ng module, kaya `file` ang gamit dito
 # Isulat ang isang file gamit ang `isulat()`
+kunin file
 file.isulat("halimbawa.txt", "Kumusta, file!")
 
 # Basahin ang buong laman ng file gamit ang `basahin()`
 ang laman = file.basahin("halimbawa.txt")
-io.isulatln("Laman ng file: {}", laman)
+isulatln("Laman ng file: {}", laman)
 
 # Magdagdag ng teksto sa dulo ng file gamit ang `idagdag()`
 file.idagdag("halimbawa.txt", " Mabuhay ang Tol!")
-io.isulatln("Bagong laman: {}", file.basahin("halimbawa.txt"))
+isulatln("Bagong laman: {}", file.basahin("halimbawa.txt"))
 
 # Gumawa ng direktoryo at maglagay ng mga file dito
 file.gawingDirektoryo("mga_tala")
@@ -18,9 +19,9 @@ file.isulat("mga_tala/una.txt", "una")
 file.isulat("mga_tala/pangalawa.txt", "pangalawa")
 
 # Ilista ang mga nilalaman ng direktoryo gamit ang `ilista()`
-io.isulatln("Mga file sa direktoryo:")
+isulatln("Mga file sa direktoryo:")
 bawat entri sa file.ilista("mga_tala"):
-    io.isulatln("  - {}", entri)
+    isulatln("  - {}", entri)
 
 # Linisin: burahin ang mga file at direktoryo
 file.burahin("mga_tala/una.txt")

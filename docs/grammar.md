@@ -104,10 +104,13 @@ bawat n sa 0..=5:
 kunin my_lib
 kunin lib/utils
 kunin ../shared
+kunin file
 ```
 
-`kunin` takes relative identifier paths only. The stdlib modules (`io`,
-`file`, `oras`, `sistema`, `math`, `teksto`) are always in scope.
+`kunin` takes identifier paths. A single-segment name that matches a stdlib
+module (`io`, `file`, `oras`, `sistema`, `math`, `teksto`) imports the stdlib;
+anything else is a path relative to the current file. `isulat` and `isulatln`
+are in the prelude.
 
 ```tol,error
 kunin /io

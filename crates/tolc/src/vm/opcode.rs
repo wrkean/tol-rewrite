@@ -34,6 +34,8 @@ pub enum OpCode {
     SetGlobal,
     /// Load a module and push its namespace object: `u16` module id.
     Import,
+    /// Push a standard library module: `u16` index of its name constant.
+    ImportStd,
     /// Replace the top of the stack with a field of the value below it:
     /// `u16` index of the field name in the constant pool.
     GetField,
@@ -116,6 +118,7 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::GetGlobal as u8 => Self::GetGlobal,
             b if b == Self::SetGlobal as u8 => Self::SetGlobal,
             b if b == Self::Import as u8 => Self::Import,
+            b if b == Self::ImportStd as u8 => Self::ImportStd,
             b if b == Self::GetField as u8 => Self::GetField,
             b if b == Self::SetField as u8 => Self::SetField,
             b if b == Self::Class as u8 => Self::Class,
@@ -171,6 +174,7 @@ mod tests {
             OpCode::GetGlobal,
             OpCode::SetGlobal,
             OpCode::Import,
+            OpCode::ImportStd,
             OpCode::GetField,
             OpCode::SetField,
             OpCode::Class,

@@ -13,10 +13,10 @@ use std::collections::HashMap;
 use crate::diagnostics::{Diagnostic, Span};
 use crate::parser::ast::{Block, Expr, ExprKind, Function, Program, Stmt, StmtKind};
 
-/// Names that are always in scope: the standard library modules.
+/// Names that are always in scope: the common I/O functions.
 ///
 /// They are fallbacks, not declarations, so a user may shadow one.
-pub const PRELUDE: &[&str] = &["io", "file", "oras", "sistema", "math", "teksto"];
+pub const PRELUDE: &[&str] = &["isulat", "isulatln"];
 
 /// The result of analyzing a program.
 #[derive(Debug, Default)]
@@ -449,12 +449,12 @@ mod tests {
 
     #[test]
     fn allows_shadowing_prelude_names() {
-        assert_clean("ang teksto = 1\nang x = teksto");
+        assert_clean("ang isulat = 1\nang x = isulat");
     }
 
     #[test]
     fn rejects_case_only_prelude_collision() {
-        assert_has("ang Teksto = 1", "malaki/maliit");
+        assert_has("ang Isulat = 1", "malaki/maliit");
     }
 
     #[test]

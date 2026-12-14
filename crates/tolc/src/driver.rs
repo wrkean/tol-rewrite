@@ -9,7 +9,8 @@ use std::{
 
 use crate::{
     analyzer::{self, Analysis},
-    builtins, codegen,
+    builtins,
+    codegen::{self, ImportTarget},
     diagnostics::Diagnostic,
     lexer,
     parser::{
@@ -40,7 +41,7 @@ struct LoadedModule {
     id: usize,
     name: String,
     program: Program,
-    imports: HashMap<String, usize>,
+    imports: HashMap<String, ImportTarget>,
 }
 
 /// Lex, parse, analyze, compile, and run an in-memory source string.
@@ -63,11 +64,24 @@ pub fn run_source(source: &str) -> RunResult {
         };
     }
 
+    let mut imports = HashMap::new();
+    for stmt in &parsed.program.statements {
+        if let StmtKind::Import { segments } = &stmt.kind
+            && segments.len() == 1
+            && builtins::is_stdlib_module(&segments[0])
+        {
+            imports.insert(
+                segments.join("/"),
+                ImportTarget::Stdlib(segments[0].clone()),
+            );
+        }
+    }
+
     let module = LoadedModule {
         id: 0,
         name: "main".to_string(),
         program: parsed.program,
-        imports: HashMap::new(),
+        imports,
     };
     execute_modules(vec![module], 0, Vec::new())
 }
@@ -188,14 +202,25 @@ fn load_module(
     let mut imports = Vec::new();
     for stmt in &modules[id].program.statements {
         if let StmtKind::Import { segments } = &stmt.kind {
-            imports.push((segments.join("/"), resolve_import(&canonical, segments)));
+            let key = segments.join("/");
+            if segments.len() == 1 && builtins::is_stdlib_module(&segments[0]) {
+                imports.push((key, None, Some(segments[0].clone())));
+            } else {
+                imports.push((key, Some(resolve_import(&canonical, segments)), None));
+            }
         }
     }
 
-    for (key, target) in imports {
-        if let Some(target_id) = load_module(&target, modules, by_path, stack, sources, diagnostics)
+    for (key, path, stdlib) in imports {
+        if let Some(name) = stdlib {
+            modules[id].imports.insert(key, ImportTarget::Stdlib(name));
+        } else if let Some(path) = path
+            && let Some(target_id) =
+                load_module(&path, modules, by_path, stack, sources, diagnostics)
         {
-            modules[id].imports.insert(key, target_id);
+            modules[id]
+                .imports
+                .insert(key, ImportTarget::Module(target_id));
         }
     }
 
@@ -272,7 +297,7 @@ fn execute_modules(
         };
     }
 
-    match Vm::new(runtimes, all_globals).run(entry) {
+    match Vm::new(runtimes, all_globals, builtins::stdlib()).run(entry) {
         Ok(execution) => RunResult {
             diagnostics: Vec::new(),
             execution: Some(execution),
@@ -307,15 +332,7 @@ fn global_names(analysis: &Analysis) -> Vec<String> {
 fn initial_globals(names: &[String]) -> Vec<Value> {
     names
         .iter()
-        .map(|name| match name.as_str() {
-            "io" => builtins::io_module(),
-            "file" => builtins::file_module(),
-            "oras" => builtins::oras_module(),
-            "sistema" => builtins::sistema_module(),
-            "math" => builtins::math_module(),
-            "teksto" => builtins::teksto_module(),
-            _ => Value::Null,
-        })
+        .map(|name| builtins::prelude_value(name).unwrap_or(Value::Null))
         .collect()
 }
 
@@ -402,14 +419,14 @@ mod tests {
 
     #[test]
     fn resolves_stdlib_modules() {
-        let execution = run("ang x = io");
+        let execution = run("kunin io\nang x = io");
         assert!(matches!(first_user_global(&execution), Value::Module(_)));
     }
 
     #[test]
     fn all_stdlib_modules_are_reachable() {
         for module in ["io", "file", "oras", "sistema", "math", "teksto"] {
-            let execution = run(&format!("ang x = {module}"));
+            let execution = run(&format!("kunin {module}\nang x = {module}"));
             assert!(
                 matches!(first_user_global(&execution), Value::Module(_)),
                 "{module}"
@@ -419,13 +436,13 @@ mod tests {
 
     #[test]
     fn allows_shadowing_prelude_modules() {
-        let execution = run("ang math = 5\nang x = math + 1");
+        let execution = run("ang isulat = 5\nang x = isulat + 1");
         assert_eq!(execution.globals[analyzer::PRELUDE.len()], Value::Int(6));
     }
 
     #[test]
     fn calls_native_functions() {
-        let result = run_source("io.isulatln()");
+        let result = run_source("isulatln()");
         assert_eq!(result.diagnostics.len(), 1);
         assert!(
             result.diagnostics[0].message.contains("hindi bababa sa 1"),
@@ -718,13 +735,13 @@ mod tests {
         let dir = temp_dir("file");
         let path = dir.join("halimbawa.txt").display().to_string();
         let result = run_source(&format!(
-            "file.isulat(\"{path}\", \"Kumusta\")\nfile.idagdag(\"{path}\", \", mundo\")\nang x = file.basahin(\"{path}\")"
+            "kunin file\nfile.isulat(\"{path}\", \"Kumusta\")\nfile.idagdag(\"{path}\", \", mundo\")\nang x = file.basahin(\"{path}\")"
         ));
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
         assert_eq!(
-            execution.globals[analyzer::PRELUDE.len()],
+            execution.globals[analyzer::PRELUDE.len() + 1],
             Value::str("Kumusta, mundo")
         );
 
@@ -736,12 +753,15 @@ mod tests {
         let dir = temp_dir("file_list");
         let path = dir.display().to_string();
         let result = run_source(&format!(
-            "file.isulat(\"{path}/a.txt\", \"a\")\nfile.isulat(\"{path}/b.txt\", \"b\")\nang x = file.ilista(\"{path}\").haba()\nfile.burahin(\"{path}/a.txt\")\nfile.burahin(\"{path}/b.txt\")\nfile.burahinDirektoryo(\"{path}\")"
+            "kunin file\nfile.isulat(\"{path}/a.txt\", \"a\")\nfile.isulat(\"{path}/b.txt\", \"b\")\nang x = file.ilista(\"{path}\").haba()\nfile.burahin(\"{path}/a.txt\")\nfile.burahin(\"{path}/b.txt\")\nfile.burahinDirektoryo(\"{path}\")"
         ));
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
-        assert_eq!(execution.globals[analyzer::PRELUDE.len()], Value::Int(2));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(2)
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -749,62 +769,62 @@ mod tests {
     #[test]
     fn system_and_time_modules_work() {
         let result = run_source(
-            "ang x = oras.kasalukuyan()\nang y = sistema.kapaligiran(\"PATH\")\nang z = sistema.kapaligiran(\"TOL_WALA_TALAGA\")",
+            "kunin oras\nkunin sistema\nang x = oras.kasalukuyan()\nang y = sistema.kapaligiran(\"PATH\")\nang z = sistema.kapaligiran(\"TOL_WALA_TALAGA\")",
         );
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
         assert!(matches!(
-            execution.globals[analyzer::PRELUDE.len()],
+            execution.globals[analyzer::PRELUDE.len() + 2],
             Value::Float(_)
         ));
         assert!(matches!(
-            execution.globals[analyzer::PRELUDE.len() + 1],
+            execution.globals[analyzer::PRELUDE.len() + 3],
             Value::Str(_)
         ));
-        assert_eq!(execution.globals[analyzer::PRELUDE.len() + 2], Value::Null);
+        assert_eq!(execution.globals[analyzer::PRELUDE.len() + 4], Value::Null);
     }
 
     #[test]
     fn math_module_works() {
         let execution = run(
-            "ang x = math.pow(2, 10)\nang y = math.sqrt(81)\nang z = math.random()\nang p = math.PI",
-        );
-        assert_eq!(
-            execution.globals[analyzer::PRELUDE.len()],
-            Value::Float(1024.0)
+            "kunin math\nang x = math.pow(2, 10)\nang y = math.sqrt(81)\nang z = math.random()\nang p = math.PI",
         );
         assert_eq!(
             execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Float(1024.0)
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
             Value::Float(9.0)
         );
         assert!(
-            matches!(execution.globals[analyzer::PRELUDE.len() + 2], Value::Float(v) if (0.0..1.0).contains(&v))
+            matches!(execution.globals[analyzer::PRELUDE.len() + 3], Value::Float(v) if (0.0..1.0).contains(&v))
         );
         assert!(
-            matches!(execution.globals[analyzer::PRELUDE.len() + 3], Value::Float(v) if (std::f64::consts::PI - 0.01..std::f64::consts::PI + 0.01).contains(&v))
+            matches!(execution.globals[analyzer::PRELUDE.len() + 4], Value::Float(v) if (std::f64::consts::PI - 0.01..std::f64::consts::PI + 0.01).contains(&v))
         );
     }
 
     #[test]
     fn teksto_module_works() {
         let execution = run(
-            "ang x = teksto.gawingMalalaki(\"abc\")\nang y = teksto.hatiin(\"a,b,c\", \",\")\nang z = teksto.piraso(\"Kumusta\", 0, 3)\nang w = teksto.naglalaman(\"Kumusta\", \"mus\")",
+            "kunin teksto\nang x = teksto.gawingMalalaki(\"abc\")\nang y = teksto.hatiin(\"a,b,c\", \",\")\nang z = teksto.piraso(\"Kumusta\", 0, 3)\nang w = teksto.naglalaman(\"Kumusta\", \"mus\")",
         );
         assert_eq!(
-            execution.globals[analyzer::PRELUDE.len()],
+            execution.globals[analyzer::PRELUDE.len() + 1],
             Value::str("ABC")
         );
         assert_eq!(
-            execution.globals[analyzer::PRELUDE.len() + 1].to_string(),
+            execution.globals[analyzer::PRELUDE.len() + 2].to_string(),
             "[a, b, c]"
         );
         assert_eq!(
-            execution.globals[analyzer::PRELUDE.len() + 2],
+            execution.globals[analyzer::PRELUDE.len() + 3],
             Value::str("Kum")
         );
         assert_eq!(
-            execution.globals[analyzer::PRELUDE.len() + 3],
+            execution.globals[analyzer::PRELUDE.len() + 4],
             Value::Bool(true)
         );
     }

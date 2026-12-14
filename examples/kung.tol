@@ -1,11 +1,12 @@
 # Ang `kung` ay ginagamit kung gusto mo lang gawin ang
 # bahagi ng code kung ang isang kondisyon ay totoo
-io.isulat("Magbigay ng numero: ")
+kunin io
+isulat("Magbigay ng numero: ")
 ang numero = io.input().bilangNumero()
 
 kung numero > 0:
-    io.isulatln("Ang numero ay positibo")
+    isulatln("Ang numero ay positibo")
 kundi numero < 0:
-    io.isulatln("Ang numero ay negatibo")
+    isulatln("Ang numero ay negatibo")
 kungwala:
-    io.isulatln("Ang numero ay 0")
+    isulatln("Ang numero ay 0")

@@ -50,11 +50,11 @@ klase Tao:
         ibalik "Kumusta, " + sarili.pangalan
 
 ang bata = Tao("Juan", 10)
-io.isulatln(bata.bati())
+isulatln(bata.bati())
 
 ang mga_numero = [1, 2, 3]
 bawat n sa mga_numero:
-    io.isulatln("{}", n * n)
+    isulatln("{}", n * n)
 ```
 
 Core keywords: `ang` (let), `paraan` (function), `kung`/`kundi`/`kungwala`
@@ -64,10 +64,13 @@ Core keywords: `ang` (let), `paraan` (function), `kung`/`kundi`/`kungwala`
 
 ## Modules
 
-- The standard library modules are always in scope: `io`, `file`, `oras`,
-  `sistema`, `math`, `teksto`. A local declaration may shadow one.
-- `kunin` imports user modules relative to the current file:
-  `kunin my_lib`, `kunin lib/utils`, `kunin ../shared`.
+- `isulat` and `isulatln` are in the prelude: call them without a prefix.
+- Every standard library module must be imported before use:
+  `kunin file` then `file.isulat(...)`. Modules: `io`, `file`, `oras`,
+  `sistema`, `math`, `teksto`.
+- `kunin` also imports user modules relative to the current file:
+  `kunin my_lib`, `kunin lib/utils`, `kunin ../shared`. A single-segment name
+  that matches a stdlib module is the stdlib; anything else is a relative path.
 - Every file is a module with its own globals.
 
 ## Naming rule

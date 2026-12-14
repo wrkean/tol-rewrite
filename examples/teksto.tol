@@ -1,34 +1,35 @@
 # Ang `teksto` ay isang module na nagbibigay ng mga paraan para sa pag-manipulate ng mga teksto
 #
 # Bahagi na ito ng `std`, kaya `teksto` ang gamit
+kunin teksto
 
 ang pangungusap = "Kumusta Mundo ng Tol"
 
 # Palitan ang lahat ng malalaking titik ng maliliit (at kabaliktaran)
-io.isulatln("{}", teksto.gawingMalalaki(pangungusap)) # KUMUSTA MUNDO NG TOL
-io.isulatln("{}", teksto.gawingMaliit(pangungusap)) # kumusta mundo ng tol
+isulatln("{}", teksto.gawingMalalaki(pangungusap)) # KUMUSTA MUNDO NG TOL
+isulatln("{}", teksto.gawingMaliit(pangungusap)) # kumusta mundo ng tol
 
 # Tanggalin ang mga dagdag na espasyo sa simula at dulo gamit ang `gupitin()`
 ang may_espasyo = "   may espasyo sa magkabilang dulo   "
-io.isulatln("{}", teksto.gupitin(may_espasyo)) # may espasyo sa magkabilang dulo
+isulatln("{}", teksto.gupitin(may_espasyo)) # may espasyo sa magkabilang dulo
 
 # Hanapin kung nasa loob ang isang bahagi gamit ang `naglalaman()`,
 # `nagsisimulaSa()`, at `nagtataposSa()`
-io.isulatln("{}", teksto.naglalaman(pangungusap, "Mundo")) # totoo
-io.isulatln("{}", teksto.nagsisimulaSa(pangungusap, "Kumusta")) # totoo
-io.isulatln("{}", teksto.nagtataposSa(pangungusap, "Tol")) # totoo
+isulatln("{}", teksto.naglalaman(pangungusap, "Mundo")) # totoo
+isulatln("{}", teksto.nagsisimulaSa(pangungusap, "Kumusta")) # totoo
+isulatln("{}", teksto.nagtataposSa(pangungusap, "Tol")) # totoo
 
 # Kunin ang isang bahagi ng teksto gamit ang `piraso()`
-io.isulatln("{}", teksto.piraso(pangungusap, 0, 7)) # Kumusta
+isulatln("{}", teksto.piraso(pangungusap, 0, 7)) # Kumusta
 
 # Palitan ang mga bahagi ng teksto gamit ang `palitan()`
 ang pinalitan = teksto.palitan(pangungusap, "Tol", "Wika")
-io.isulatln("{}", pinalitan) # Kumusta Mundo ng Wika
+isulatln("{}", pinalitan) # Kumusta Mundo ng Wika
 
 # Hatiin ang teksto gamit ang isang separator gamit ang `hatiin()`
 ang mga_letra = teksto.hatiin("a,b,c,d", ",")
 bawat letra sa mga_letra:
-    io.isulatln("{}", letra) # a, b, c, d
+    isulatln("{}", letra) # a, b, c, d
 
 # Ulitin ang teksto gamit ang `ulitin()`
-io.isulatln("{}", teksto.ulitin("ha", 3)) # hahaha
+isulatln("{}", teksto.ulitin("ha", 3)) # hahaha

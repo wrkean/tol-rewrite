@@ -3,39 +3,39 @@
 # Ang mga listahan ay maaaring gawin gamit ang mga square brackets
 ang mga_prutas = ["mansanas", "saging", "ubas"]
 bawat prutas sa mga_prutas:
-    io.isulatln("{}", prutas) # mansanas, saging, ubas
+    isulatln("{}", prutas) # mansanas, saging, ubas
 
 # Maaaring kumuha ng value gamit ang index (nagsisimula sa 0)
-io.isulatln("{}", mga_prutas[0]) # mansanas
-io.isulatln("{}", mga_prutas[2]) # ubas
+isulatln("{}", mga_prutas[0]) # mansanas
+isulatln("{}", mga_prutas[2]) # ubas
 
 # Ang `haba()` ay nagbabalik kung ilan ang mga laman ng lista
-io.isulatln("{}", mga_prutas.haba()) # 3
+isulatln("{}", mga_prutas.haba()) # 3
 
 # Ang listahan ay pwedeng baguhin gamit ang `dagdag()`
 mga_prutas.dagdag("mangga")
-io.isulatln("{}", mga_prutas.haba()) # 4
+isulatln("{}", mga_prutas.haba()) # 4
 
 # Maaari ring gumawa ng walang lamang listahan gamit ang `[]`
 ang mga_numero = []
 bawat numero sa 1..=5:
     mga_numero.dagdag(numero * 10)
-io.isulatln("{}", mga_numero) # [10, 20, 30, 40, 50]
+isulatln("{}", mga_numero) # [10, 20, 30, 40, 50]
 
 # Isa-isahin ang bawat laman gamit ang `bawat ... sa`
 ang kabuuan = 0
 bawat numero sa mga_numero:
     kabuuan += numero
-io.isulatln("{}", kabuuan) # 150
+isulatln("{}", kabuuan) # 150
 
 # Maaaring mag-apply ng operasyon sa bawat laman gamit ang `iMap`
 bawat kudrado sa mga_numero.iter().iMap(|x| x * x):
-    io.isulatln("{}", kudrado) # 100, 400, 900, 1600, 2500
+    isulatln("{}", kudrado) # 100, 400, 900, 1600, 2500
 
 # Ang `ipuninSaLista()` ay kinokolekta ang resulta pabalik sa isang lista
 ang mga_plus_isa = mga_numero.iter().iMap(|x| x + 1).ipuninSaLista()
-io.isulatln("{}", mga_plus_isa) # [11, 21, 31, 41, 51]
+isulatln("{}", mga_plus_isa) # [11, 21, 31, 41, 51]
 
 # Maaari ring direktang gumawa ng listahan mula sa isang hanay (range)
 ang mga_even = (0..=10).hakbang(2).iter().ipuninSaLista()
-io.isulatln("{}", mga_even) # [0, 2, 4, 6, 8, 10]
+isulatln("{}", mga_even) # [0, 2, 4, 6, 8, 10]

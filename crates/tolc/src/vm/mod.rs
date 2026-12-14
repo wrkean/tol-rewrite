@@ -74,10 +74,16 @@ pub struct Vm {
     /// Where each module's globals start in `globals`.
     global_bases: Vec<usize>,
     loaded: HashMap<usize, Value>,
+    /// Standard library modules, by import name.
+    stdlib: HashMap<String, Value>,
 }
 
 impl Vm {
-    pub fn new(modules: Vec<ModuleRuntime>, globals: Vec<Value>) -> Self {
+    pub fn new(
+        modules: Vec<ModuleRuntime>,
+        globals: Vec<Value>,
+        stdlib: HashMap<String, Value>,
+    ) -> Self {
         let mut global_bases = Vec::with_capacity(modules.len());
         let mut base = 0;
         for module in &modules {
@@ -93,6 +99,7 @@ impl Vm {
             globals,
             global_bases,
             loaded: HashMap::new(),
+            stdlib,
         }
     }
 
@@ -240,6 +247,17 @@ impl Vm {
                 OpCode::Import => {
                     let id = read_u16(&chunk, &mut ip) as usize;
                     let value = self.import_module(id, &span())?;
+                    self.push(value);
+                }
+                OpCode::ImportStd => {
+                    let index = read_u16(&chunk, &mut ip);
+                    let name = match chunk.constant(index) {
+                        Some(Value::Str(name)) => name.to_string(),
+                        _ => return Err(runtime_error(span(), "mali ang pangalan ng module")),
+                    };
+                    let value = self.stdlib.get(&name).cloned().ok_or_else(|| {
+                        runtime_error(span(), format!("wala ang module na `{name}`"))
+                    })?;
                     self.push(value);
                 }
 
@@ -1043,7 +1061,7 @@ mod tests {
             function,
             global_names: Vec::new(),
         };
-        Vm::new(vec![module], Vec::new()).run(0)
+        Vm::new(vec![module], Vec::new(), HashMap::new()).run(0)
     }
 
     #[test]

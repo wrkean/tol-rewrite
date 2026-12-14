@@ -92,6 +92,38 @@ fn native(name: &'static str, arity: Arity, func: NativeFn) -> Value {
     Value::NativeFunction(Rc::new(NativeFunction { name, arity, func }))
 }
 
+/// The names of the importable standard library modules.
+pub const MODULES: &[&str] = &["io", "file", "oras", "sistema", "math", "teksto"];
+
+/// Whether `name` is a standard library module.
+pub fn is_stdlib_module(name: &str) -> bool {
+    MODULES.contains(&name)
+}
+
+/// The value of a prelude name, if it is one.
+pub fn prelude_value(name: &str) -> Option<Value> {
+    match name {
+        "isulat" => Some(native("isulat", Arity::AtLeast(1), isulat)),
+        "isulatln" => Some(native("isulatln", Arity::AtLeast(1), isulatln)),
+        _ => None,
+    }
+}
+
+/// Every importable standard library module.
+pub fn stdlib() -> HashMap<String, Value> {
+    [
+        ("io", io_module()),
+        ("file", file_module()),
+        ("oras", oras_module()),
+        ("sistema", sistema_module()),
+        ("math", math_module()),
+        ("teksto", teksto_module()),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), value))
+    .collect()
+}
+
 /// The `std.io` module.
 pub fn io_module() -> Value {
     let mut io = Module::new("io");

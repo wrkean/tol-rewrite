@@ -15,7 +15,7 @@ fn run_tol(args: &[&str]) -> std::process::Output {
 
 #[test]
 fn runs_a_program() {
-    let path = temp_program("hello", "io.isulatln(\"Kumusta mundo!\")\n");
+    let path = temp_program("hello", "isulatln(\"Kumusta mundo!\")\n");
     let output = run_tol(&["takbo", path.to_str().unwrap()]);
     let _ = fs::remove_file(&path);
 
@@ -91,7 +91,7 @@ fn runs_programs_with_imports() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("main.tol"),
-        "kunin my_lib\nio.isulatln(\"{}\", my_lib.doble(21))\n",
+        "kunin my_lib\nisulatln(\"{}\", my_lib.doble(21))\n",
     )
     .unwrap();
     fs::write(

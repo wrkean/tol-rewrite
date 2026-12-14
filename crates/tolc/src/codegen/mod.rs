@@ -16,13 +16,22 @@ pub struct CompileOutput {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// What an import statement refers to.
+#[derive(Debug, Clone)]
+pub enum ImportTarget {
+    /// A user module, by id.
+    Module(usize),
+    /// A standard library module, by name.
+    Stdlib(String),
+}
+
 /// Compile a program. `globals` is the ordered list of global names; the index
 /// of a name in this list is the global slot used by the bytecode. `imports`
-/// maps an import path (segments joined with `/`) to a module id.
+/// maps an import path (segments joined with `/`) to its target.
 pub fn compile(
     program: &Program,
     globals: &[String],
-    imports: &HashMap<String, usize>,
+    imports: &HashMap<String, ImportTarget>,
     module_id: usize,
 ) -> CompileOutput {
     Compiler::new(globals, imports, module_id).compile(program)
@@ -82,13 +91,13 @@ impl FunctionContext {
 struct Compiler {
     functions: Vec<FunctionContext>,
     globals: HashMap<String, u16>,
-    imports: HashMap<String, usize>,
+    imports: HashMap<String, ImportTarget>,
     module_id: usize,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Compiler {
-    fn new(globals: &[String], imports: &HashMap<String, usize>, module_id: usize) -> Self {
+    fn new(globals: &[String], imports: &HashMap<String, ImportTarget>, module_id: usize) -> Self {
         let globals = globals
             .iter()
             .enumerate()
@@ -521,7 +530,7 @@ impl Compiler {
             }
             StmtKind::Import { segments } => {
                 let key = segments.join("/");
-                let Some(module) = self.imports.get(&key).copied() else {
+                let Some(target) = self.imports.get(&key).cloned() else {
                     self.diagnostics.push(
                         Diagnostic::error(format!("hindi mahanap ang module na `{key}`"))
                             .with_label(stmt.span.clone(), "hindi ito nahanap"),
@@ -529,8 +538,17 @@ impl Compiler {
                     return;
                 };
 
-                self.emit(OpCode::Import, stmt.span.clone());
-                self.emit_u16(module as u16, stmt.span.clone());
+                match target {
+                    ImportTarget::Module(module) => {
+                        self.emit(OpCode::Import, stmt.span.clone());
+                        self.emit_u16(module as u16, stmt.span.clone());
+                    }
+                    ImportTarget::Stdlib(name) => {
+                        let index = self.constant_index(Value::str(&name), stmt.span.clone());
+                        self.emit(OpCode::ImportStd, stmt.span.clone());
+                        self.emit_u16(index, stmt.span.clone());
+                    }
+                }
 
                 let name = segments.last().expect("non-empty import path");
                 if let Some(index) = self.resolve_global(name) {
