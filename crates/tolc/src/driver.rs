@@ -84,7 +84,6 @@ fn initial_globals(names: &[String]) -> Vec<Value> {
         .iter()
         .map(|name| match name.as_str() {
             "std" => builtins::std_module(),
-            "Lista" => builtins::list_module(),
             _ => Value::Null,
         })
         .collect()
@@ -255,8 +254,8 @@ mod tests {
     }
 
     #[test]
-    fn creates_lists_with_lista_bago() {
-        let execution = run("ang xs = Lista.bago()\nxs.dagdag(1)\nang n = xs.haba()");
+    fn creates_lists_with_literals() {
+        let execution = run("ang xs = []\nxs.dagdag(1)\nang n = xs.haba()");
         assert_eq!(
             execution.globals[analyzer::PRELUDE.len() + 1],
             Value::Int(1)

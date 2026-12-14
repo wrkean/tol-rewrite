@@ -3,9 +3,9 @@
 //! A module is declared once, here, with its name, arity, and documentation
 //! string. Nothing else may disagree with it.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc};
 
-use crate::vm::{list::List, value::Value};
+use crate::vm::value::Value;
 
 /// How many arguments a native function accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,17 +97,6 @@ pub fn std_module() -> Value {
     let mut std = Module::new("std");
     std.insert("io", io_module());
     Value::Module(Rc::new(std))
-}
-
-/// The `Lista` module: constructors for lists.
-pub fn list_module() -> Value {
-    let mut module = Module::new("Lista");
-    module.insert("bago", native("bago", Arity::Exact(0), list_new));
-    Value::Module(Rc::new(module))
-}
-
-fn list_new(_args: &[Value]) -> Result<Value, String> {
-    Ok(Value::List(Rc::new(RefCell::new(List::default()))))
 }
 
 /// The `std.io` module.
