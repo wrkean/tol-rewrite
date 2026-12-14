@@ -39,7 +39,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Small
 
-- [ ] **Task 3: Lexer**
+- [x] **Task 3: Lexer**
 
   **Description:** Tokenize Tagalog keywords, identifiers, literals, operators, comments, and indentation; infer semicolons at end of line.
 
