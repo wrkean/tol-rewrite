@@ -35,6 +35,12 @@ pub enum OpCode {
     /// Replace the top of the stack with a field of the value below it:
     /// `u16` index of the field name in the constant pool.
     GetField,
+    /// Set a field on an instance: `u16` name constant. The stack is
+    /// `instance`, `value`; the value stays.
+    SetField,
+    /// Build a class: `u16` class-name constant, `u8` method count, then one
+    /// `u16` name constant per method. The method closures are on the stack.
+    Class,
     /// Build a list from the top `u16` values.
     BuildList,
     /// Build a list from a value and a size: value then size.
@@ -108,6 +114,8 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::GetGlobal as u8 => Self::GetGlobal,
             b if b == Self::SetGlobal as u8 => Self::SetGlobal,
             b if b == Self::GetField as u8 => Self::GetField,
+            b if b == Self::SetField as u8 => Self::SetField,
+            b if b == Self::Class as u8 => Self::Class,
             b if b == Self::BuildList as u8 => Self::BuildList,
             b if b == Self::ListInit as u8 => Self::ListInit,
             b if b == Self::IndexGet as u8 => Self::IndexGet,
@@ -160,6 +168,8 @@ mod tests {
             OpCode::GetGlobal,
             OpCode::SetGlobal,
             OpCode::GetField,
+            OpCode::SetField,
+            OpCode::Class,
             OpCode::BuildList,
             OpCode::ListInit,
             OpCode::IndexGet,

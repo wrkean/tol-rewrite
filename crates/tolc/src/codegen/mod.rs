@@ -440,8 +440,33 @@ impl Compiler {
                 }
                 self.emit(OpCode::Return, stmt.span.clone());
             }
-            StmtKind::Class { .. } => {
-                self.unsupported(stmt.span.clone(), "ang `klase`");
+            StmtKind::Class { name, methods, .. } => {
+                if methods.len() > u8::MAX as usize {
+                    self.diagnostics.push(
+                        Diagnostic::error("sobrang dami ng paraan sa klase")
+                            .with_label(stmt.span.clone(), "hindi kaya ang ganito kadami"),
+                    );
+                    return;
+                }
+
+                for method in methods {
+                    let (compiled, upvalues) = self.compile_method(method);
+                    self.emit_closure(compiled, &upvalues, method.span.clone());
+                }
+
+                let name_index = self.current_mut().chunk.add_constant(Value::str(name));
+                self.emit(OpCode::Class, stmt.span.clone());
+                self.emit_u16(name_index, stmt.span.clone());
+                self.emit_byte(methods.len() as u8, stmt.span.clone());
+                for method in methods {
+                    let index = self
+                        .current_mut()
+                        .chunk
+                        .add_constant(Value::str(&method.name));
+                    self.emit_u16(index, stmt.span.clone());
+                }
+
+                self.bind(name, stmt.span.clone());
             }
             StmtKind::ForEach {
                 binding,
@@ -527,6 +552,32 @@ impl Compiler {
         )
     }
 
+    /// Compile a method body. Slot 1 is `sarili`; parameters follow.
+    fn compile_method(&mut self, method: &AstFunction) -> (Rc<VmFunction>, Vec<UpvalueSource>) {
+        self.functions.push(FunctionContext::new(false));
+
+        self.declare_local("sarili");
+        for param in &method.params {
+            self.declare_local(&param.name);
+        }
+        self.begin_scope();
+        self.block(&method.body);
+        self.end_scope(method.body.span.clone());
+        self.emit(OpCode::Null, method.span.clone());
+        self.emit(OpCode::Return, method.span.clone());
+
+        let context = self.functions.pop().expect("function context");
+        (
+            Rc::new(VmFunction::new(
+                method.name.clone(),
+                method.params.len(),
+                context.upvalues.len(),
+                context.chunk,
+            )),
+            context.upvalues,
+        )
+    }
+
     // ---- expressions ----
 
     fn expression(&mut self, expr: &Expr) {
@@ -537,7 +588,7 @@ impl Compiler {
             ExprKind::Bool(true) => self.emit(OpCode::True, expr.span.clone()),
             ExprKind::Bool(false) => self.emit(OpCode::False, expr.span.clone()),
             ExprKind::Identifier(name) => self.load_name(name, expr.span.clone()),
-            ExprKind::SelfValue => self.unsupported(expr.span.clone(), "ang `sarili`"),
+            ExprKind::SelfValue => self.load_name("sarili", expr.span.clone()),
             ExprKind::Unary { op, operand } => {
                 self.expression(operand);
                 let opcode = match op {
@@ -727,6 +778,13 @@ impl Compiler {
                 self.expression(index);
                 self.expression(value);
                 self.emit(OpCode::IndexSet, span);
+            }
+            ExprKind::Field { object, name } if op == AssignOp::Assign => {
+                self.expression(object);
+                self.expression(value);
+                let index = self.current_mut().chunk.add_constant(Value::str(name));
+                self.emit(OpCode::SetField, span.clone());
+                self.emit_u16(index, span);
             }
             _ => self.unsupported(
                 target.span.clone(),

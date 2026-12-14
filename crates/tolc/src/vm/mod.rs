@@ -1,6 +1,7 @@
 //! The stack-based bytecode virtual machine.
 
 pub mod chunk;
+pub mod class;
 pub mod function;
 pub mod iterators;
 pub mod list;
@@ -8,10 +9,11 @@ pub mod opcode;
 pub mod range;
 pub mod value;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use crate::diagnostics::Span;
 use chunk::Chunk;
+use class::{Class, Instance};
 use function::{Closure, Function, Upvalue};
 use iterators::TolIterator;
 use list::List;
@@ -203,6 +205,7 @@ impl Vm {
                     let object = self.pop(&span())?;
                     let field = match &object {
                         Value::Module(module) => module.get(&name).cloned(),
+                        Value::Instance(instance) => instance.borrow().get(&name).cloned(),
                         _ => None,
                     };
                     let field = field.ok_or_else(|| {
@@ -212,6 +215,52 @@ impl Vm {
                         )
                     })?;
                     self.push(field);
+                }
+                OpCode::SetField => {
+                    let index = read_u16(chunk, &mut ip);
+                    let name = match chunk.constant(index) {
+                        Some(Value::Str(name)) => name.to_string(),
+                        _ => return Err(runtime_error(span(), "mali ang pangalan ng field")),
+                    };
+                    let value = self.pop(&span())?;
+                    let object = self.pop(&span())?;
+                    match &object {
+                        Value::Instance(instance) => {
+                            instance.borrow_mut().set(name, value.clone());
+                        }
+                        other => {
+                            return Err(runtime_error(
+                                span(),
+                                format!("hindi pwedeng lagyan ng field ang {}", other.type_name()),
+                            ));
+                        }
+                    }
+                    self.push(value);
+                }
+                OpCode::Class => {
+                    let name_index = read_u16(chunk, &mut ip);
+                    let class_name = match chunk.constant(name_index) {
+                        Some(Value::Str(name)) => name.to_string(),
+                        _ => return Err(runtime_error(span(), "mali ang pangalan ng klase")),
+                    };
+                    let count = read_byte(chunk, &mut ip) as usize;
+                    let mut names = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let index = read_u16(chunk, &mut ip);
+                        match chunk.constant(index) {
+                            Some(Value::Str(name)) => names.push(name.to_string()),
+                            _ => {
+                                return Err(runtime_error(span(), "mali ang pangalan ng paraan"));
+                            }
+                        }
+                    }
+
+                    let mut methods = HashMap::with_capacity(count);
+                    for name in names.into_iter().rev() {
+                        let method = self.pop(&span())?;
+                        methods.insert(name, method);
+                    }
+                    self.push(Value::Class(Rc::new(Class::new(class_name, methods))));
                 }
 
                 OpCode::BuildList => {
@@ -444,15 +493,39 @@ impl Vm {
                         .checked_sub(argc + 1)
                         .ok_or_else(|| runtime_error(span(), "kulang ang laman ng stack"))?;
                     let callee = self.stack[callee_index].clone();
+                    let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
 
                     match callee {
                         Value::NativeFunction(function) => {
-                            let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
                             self.stack.truncate(callee_index);
                             let result = function
                                 .call(&args)
                                 .map_err(|message| runtime_error(span(), message))?;
                             self.push(result);
+                        }
+                        Value::Class(class) => {
+                            self.stack.truncate(callee_index);
+                            let instance = Value::Instance(Rc::new(RefCell::new(Instance::new(
+                                class.clone(),
+                            ))));
+                            if let Some(Value::Closure(constructor)) = class.method("bago").cloned()
+                            {
+                                self.call_closure(
+                                    constructor,
+                                    vec![instance.clone()],
+                                    args,
+                                    &span(),
+                                )?;
+                            } else if !args.is_empty() {
+                                return Err(runtime_error(
+                                    span(),
+                                    format!(
+                                        "ang `{}` ay walang `bago` na tumatanggap ng argumento",
+                                        class.name
+                                    ),
+                                ));
+                            }
+                            self.push(instance);
                         }
                         Value::Closure(closure) => {
                             let function = &closure.function;
@@ -695,6 +768,30 @@ impl Vm {
                     format!("wala ang method na `{name}` sa iterator"),
                 )),
             },
+            Value::Instance(instance) => {
+                let class = instance.borrow().class.clone();
+                let method = class.method(name).cloned().ok_or_else(|| {
+                    runtime_error(
+                        span.clone(),
+                        format!("wala ang method na `{name}` sa `{}`", class.name),
+                    )
+                })?;
+                match method {
+                    Value::Closure(closure) => self.call_closure(
+                        closure,
+                        vec![Value::Instance(instance.clone())],
+                        args,
+                        span,
+                    ),
+                    Value::NativeFunction(function) => function
+                        .call(&args)
+                        .map_err(|message| runtime_error(span.clone(), message)),
+                    other => Err(runtime_error(
+                        span.clone(),
+                        format!("hindi pwedeng tawagin ang {}", other.type_name()),
+                    )),
+                }
+            }
             other => Err(runtime_error(
                 span.clone(),
                 format!(
@@ -716,40 +813,50 @@ impl Vm {
             Value::NativeFunction(function) => function
                 .call(&args)
                 .map_err(|message| runtime_error(span.clone(), message)),
-            Value::Closure(closure) => {
-                if args.len() != closure.function.arity {
-                    return Err(runtime_error(
-                        span.clone(),
-                        format!(
-                            "ang `{}` ay tumatanggap ng {} na argumento, nakuha ang {}",
-                            closure.function.name,
-                            closure.function.arity,
-                            args.len()
-                        ),
-                    ));
-                }
-                if self.frames.len() >= MAX_FRAMES {
-                    return Err(runtime_error(span.clone(), "sobrang lalim ng tawag"));
-                }
-
-                let base = self.stack.len();
-                self.stack.push(Value::Closure(closure.clone()));
-                self.stack.extend(args);
-                self.frames.push(Frame {
-                    closure,
-                    ip: 0,
-                    base,
-                });
-
-                let depth = self.frames.len() - 1;
-                let value = self.run_until(depth)?;
-                Ok(value.unwrap_or(Value::Null))
-            }
+            Value::Closure(closure) => self.call_closure(closure, Vec::new(), args, span),
             other => Err(runtime_error(
                 span.clone(),
                 format!("hindi pwedeng tawagin ang {}", other.type_name()),
             )),
         }
+    }
+
+    /// Call a closure with optional leading slots (such as `sarili`).
+    fn call_closure(
+        &mut self,
+        closure: Rc<Closure>,
+        leading: Vec<Value>,
+        args: Vec<Value>,
+        span: &Span,
+    ) -> Result<Value, RuntimeError> {
+        if args.len() != closure.function.arity {
+            return Err(runtime_error(
+                span.clone(),
+                format!(
+                    "ang `{}` ay tumatanggap ng {} na argumento, nakuha ang {}",
+                    closure.function.name,
+                    closure.function.arity,
+                    args.len()
+                ),
+            ));
+        }
+        if self.frames.len() >= MAX_FRAMES {
+            return Err(runtime_error(span.clone(), "sobrang lalim ng tawag"));
+        }
+
+        let base = self.stack.len();
+        self.stack.push(Value::Closure(closure.clone()));
+        self.stack.extend(leading);
+        self.stack.extend(args);
+        self.frames.push(Frame {
+            closure,
+            ip: 0,
+            base,
+        });
+
+        let depth = self.frames.len() - 1;
+        let value = self.run_until(depth)?;
+        Ok(value.unwrap_or(Value::Null))
     }
 
     fn pop(&mut self, span: &Span) -> Result<Value, RuntimeError> {

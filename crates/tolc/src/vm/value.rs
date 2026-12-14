@@ -9,6 +9,7 @@ use std::{cell::RefCell, cmp::Ordering, fmt, rc::Rc};
 
 use crate::builtins::{Module, NativeFunction};
 
+use super::class::{Class, Instance};
 use super::function::{Closure, Function};
 use super::iterators::TolIterator;
 use super::list::List;
@@ -27,6 +28,8 @@ pub enum Value {
     Iterator(Rc<RefCell<TolIterator>>),
     Function(Rc<Function>),
     Closure(Rc<Closure>),
+    Class(Rc<Class>),
+    Instance(Rc<RefCell<Instance>>),
     NativeFunction(Rc<NativeFunction>),
     Module(Rc<Module>),
 }
@@ -50,6 +53,8 @@ impl Value {
             Value::Iterator(_) => "iterator",
             Value::Function(_) => "paraan",
             Value::Closure(_) => "paraan",
+            Value::Class(_) => "klase",
+            Value::Instance(_) => "instance",
             Value::NativeFunction(_) => "paraang native",
             Value::Module(_) => "module",
         }
@@ -202,6 +207,8 @@ impl fmt::Display for Value {
             Value::Iterator(iterator) => write!(f, "{}", iterator.borrow()),
             Value::Function(function) => write!(f, "<paraan {}>", function.name),
             Value::Closure(closure) => write!(f, "{closure}"),
+            Value::Class(class) => write!(f, "<klase {}>", class.name),
+            Value::Instance(instance) => write!(f, "<{}>", instance.borrow().class.name),
             Value::NativeFunction(function) => write!(f, "<paraan {}>", function.name),
             Value::Module(module) => write!(f, "<module {}>", module.name),
         }

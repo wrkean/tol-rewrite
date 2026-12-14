@@ -321,6 +321,44 @@ mod tests {
     }
 
     #[test]
+    fn creates_instances_with_constructors() {
+        let execution = run(
+            "klase Tao:\n    paraan bago(pangalan):\n        sarili.pangalan = pangalan\n    paraan bati():\n        ibalik \"Kumusta, \" + sarili.pangalan\nang bata = Tao(\"Juan\")\nang x = bata.bati()",
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::str("Kumusta, Juan")
+        );
+    }
+
+    #[test]
+    fn instances_keep_their_own_fields() {
+        let execution = run(
+            "klase Bilang:\n    paraan bago(n):\n        sarili.n = n\nang a = Bilang(1)\nang b = Bilang(2)\nang x = a.n + b.n",
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 3],
+            Value::Int(3)
+        );
+    }
+
+    #[test]
+    fn classes_without_bago_take_no_arguments() {
+        let execution = run("klase WalangLaman\nang bagay = WalangLaman()\nang x = bagay");
+        assert!(matches!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Instance(_)
+        ));
+    }
+
+    #[test]
+    fn reports_missing_methods() {
+        let result = run_source("klase WalangLaman\nang bagay = WalangLaman()\nbagay.wala()");
+        assert_eq!(result.diagnostics.len(), 1);
+        assert!(result.diagnostics[0].message.contains("wala"));
+    }
+
+    #[test]
     fn reports_undefined_names_before_running() {
         let result = run_source("x = 1");
         assert!(result.diagnostics[0].message.contains("hindi kilala"));

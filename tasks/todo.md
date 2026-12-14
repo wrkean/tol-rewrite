@@ -218,7 +218,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 13: Classes, instances, `sarili`, and constructors**
+- [x] **Task 13: Classes, instances, `sarili`, and constructors**
 
   **Description:** Class definitions, instances, methods, field access, `sarili`, and `Tao(...)` constructor calls.
 
