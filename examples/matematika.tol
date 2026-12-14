@@ -1,39 +1,39 @@
 # Ang `math` ay isang module na nagbibigay ng mga paraan at konstante para sa matematika
 #
-# Bahagi na ito ng `std`, kaya `std.math` ang gamit
+# Bahagi na ito ng `std`, kaya `math` ang gamit
 
 # Mga konstante
-std.io.isulatln("{}", std.math.PI) # 3.141592653589793
-std.io.isulatln("{}", std.math.E) # 2.718281828459045
-std.io.isulatln("{}", std.math.TAU) # 6.283185307179586
-std.io.isulatln("{}", std.math.PHI) # 1.618033988749895
+io.isulatln("{}", math.PI) # 3.141592653589793
+io.isulatln("{}", math.E) # 2.718281828459045
+io.isulatln("{}", math.TAU) # 6.283185307179586
+io.isulatln("{}", math.PHI) # 1.618033988749895
 
 # Mga pangunahing operasyon
-std.io.isulatln("{}", std.math.abs(-42)) # 42
-std.io.isulatln("{}", std.math.sqrt(81)) # 9
-std.io.isulatln("{}", std.math.pow(2, 10)) # 1024
-std.io.isulatln("{}", std.math.min(3, 7)) # 3
-std.io.isulatln("{}", std.math.max(3, 7)) # 7
+io.isulatln("{}", math.abs(-42)) # 42
+io.isulatln("{}", math.sqrt(81)) # 9
+io.isulatln("{}", math.pow(2, 10)) # 1024
+io.isulatln("{}", math.min(3, 7)) # 3
+io.isulatln("{}", math.max(3, 7)) # 7
 
 # Pag-ikot ng mga numero
-std.io.isulatln("{}", std.math.floor(3.7)) # 3
-std.io.isulatln("{}", std.math.ceil(3.2)) # 4
-std.io.isulatln("{}", std.math.round(3.5)) # 4
+io.isulatln("{}", math.floor(3.7)) # 3
+io.isulatln("{}", math.ceil(3.2)) # 4
+io.isulatln("{}", math.round(3.5)) # 4
 
 # Exponents at logarithms
-std.io.isulatln("{}", std.math.exp(1)) # 2.718281828459045
-std.io.isulatln("{}", std.math.log(std.math.E)) # 1
+io.isulatln("{}", math.exp(1)) # 2.718281828459045
+io.isulatln("{}", math.log(math.E)) # 1
 
 # Trigonometry
-std.io.isulatln("{}", std.math.sin(0)) # 0
-std.io.isulatln("{}", std.math.cos(0)) # 1
-std.io.isulatln("{}", std.math.tan(0)) # 0
+io.isulatln("{}", math.sin(0)) # 0
+io.isulatln("{}", math.cos(0)) # 1
+io.isulatln("{}", math.tan(0)) # 0
 
 # Interpolasyon sa pagitan ng dalawang numero gamit ang `lerp()`
-std.io.isulatln("{}", std.math.lerp(0, 100, 0.5)) # 50
-std.io.isulatln("{}", std.math.lerp(0, 100, 0.25)) # 25
+io.isulatln("{}", math.lerp(0, 100, 0.5)) # 50
+io.isulatln("{}", math.lerp(0, 100, 0.25)) # 25
 
 # Random na numero sa pagitan ng 0 at 1 gamit ang `random()`
 bawat bilang sa 0..3:
-    ang halaga = std.math.random()
-    std.io.isulatln("{}", halaga >= 0 at halaga < 1) # totoo
+    ang halaga = math.random()
+    io.isulatln("{}", halaga >= 0 at halaga < 1) # totoo

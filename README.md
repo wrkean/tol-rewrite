@@ -50,11 +50,11 @@ klase Tao:
         ibalik "Kumusta, " + sarili.pangalan
 
 ang bata = Tao("Juan", 10)
-std.io.isulatln(bata.bati())
+io.isulatln(bata.bati())
 
 ang mga_numero = [1, 2, 3]
 bawat n sa mga_numero:
-    std.io.isulatln("{}", n * n)
+    io.isulatln("{}", n * n)
 ```
 
 Core keywords: `ang` (let), `paraan` (function), `kung`/`kundi`/`kungwala`
@@ -64,8 +64,8 @@ Core keywords: `ang` (let), `paraan` (function), `kung`/`kundi`/`kungwala`
 
 ## Modules
 
-- The standard library is always available as `std.<module>`: `std.io`,
-  `std.file`, `std.oras`, `std.sistema`, `std.math`, `std.teksto`.
+- The standard library modules are always in scope: `io`, `file`, `oras`,
+  `sistema`, `math`, `teksto`. A local declaration may shadow one.
 - `kunin` imports user modules relative to the current file:
   `kunin my_lib`, `kunin lib/utils`, `kunin ../shared`.
 - Every file is a module with its own globals.

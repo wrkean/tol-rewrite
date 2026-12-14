@@ -13,8 +13,10 @@ use std::collections::HashMap;
 use crate::diagnostics::{Diagnostic, Span};
 use crate::parser::ast::{Block, Expr, ExprKind, Function, Program, Stmt, StmtKind};
 
-/// Names that are always in scope.
-pub const PRELUDE: &[&str] = &["std"];
+/// Names that are always in scope: the standard library modules.
+///
+/// They are fallbacks, not declarations, so a user may shadow one.
+pub const PRELUDE: &[&str] = &["io", "file", "oras", "sistema", "math", "teksto"];
 
 /// The result of analyzing a program.
 #[derive(Debug, Default)]
@@ -43,13 +45,8 @@ struct Analyzer {
 
 impl Analyzer {
     fn new() -> Self {
-        let mut global = HashMap::new();
-        for name in PRELUDE {
-            global.insert((*name).to_string(), Decl { span: 0..0 });
-        }
-
         Self {
-            scopes: vec![global],
+            scopes: vec![HashMap::new()],
             diagnostics: Vec::new(),
             globals: Vec::new(),
             in_method: false,
@@ -126,6 +123,21 @@ impl Analyzer {
             );
         }
 
+        // Prelude names may be shadowed, but not by a name that differs only
+        // by case.
+        if let Some(prelude) = PRELUDE
+            .iter()
+            .find(|prelude| prelude.eq_ignore_ascii_case(name) && **prelude != name)
+        {
+            self.diagnostics.push(
+                Diagnostic::error(format!(
+                    "magkaiba lamang sa malaki/maliit na titik ang `{name}` at `{prelude}`"
+                ))
+                .with_label(span.clone(), "bagong deklarasyon")
+                .with_help("hindi pwedeng magkaiba lamang sa case ang dalawang pangalan"),
+            );
+        }
+
         self.scopes
             .last_mut()
             .expect("there is always a scope")
@@ -142,11 +154,21 @@ impl Analyzer {
             return;
         }
 
+        if PRELUDE.contains(&name) {
+            return;
+        }
+
         let suggestion = self
             .scopes
             .iter()
             .rev()
-            .find_map(|scope| case_match(scope, name).map(|(n, _)| n.to_string()));
+            .find_map(|scope| case_match(scope, name).map(|(n, _)| n.to_string()))
+            .or_else(|| {
+                PRELUDE
+                    .iter()
+                    .find(|prelude| prelude.eq_ignore_ascii_case(name))
+                    .map(|prelude| (*prelude).to_string())
+            });
 
         let mut diagnostic = Diagnostic::error(format!("hindi kilala ang pangalan na `{name}`"))
             .with_label(span, "hindi ito nahanap");
@@ -423,6 +445,16 @@ mod tests {
         assert_clean(
             "paraan fib(n):\n    kung n < 2:\n        ibalik n\n    ibalik fib(n - 1) + fib(n - 2)",
         );
+    }
+
+    #[test]
+    fn allows_shadowing_prelude_names() {
+        assert_clean("ang teksto = 1\nang x = teksto");
+    }
+
+    #[test]
+    fn rejects_case_only_prelude_collision() {
+        assert_has("ang Teksto = 1", "malaki/maliit");
     }
 
     #[test]

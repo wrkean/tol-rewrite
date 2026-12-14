@@ -1,22 +1,22 @@
 # Ang `oras` at `sistema` ay mga module para sa oras at pakikipag-ugnayan sa operating system
 #
-# Bahagi na sila ng `std`, kaya `std.oras` at `std.sistema` ang gamit
+# Bahagi na sila ng `std`, kaya `oras` at `sistema` ang gamit
 
 # Ang `kasalukuyan()` ay nagbabalik ng bilang ng mga segundong lumipas
 # simula Enero 1, 1970 (unix timestamp)
-ang ngayon = std.oras.kasalukuyan()
-std.io.isulatln("May oras ba? {}", ngayon > 0) # totoo
+ang ngayon = oras.kasalukuyan()
+io.isulatln("May oras ba? {}", ngayon > 0) # totoo
 
 # Itigil ang programa nang ilang segundo gamit ang `matulog()`
-std.io.isulatln("Matutulog sandali...")
-std.oras.matulog(0)
-std.io.isulatln("Gising na!")
+io.isulatln("Matutulog sandali...")
+oras.matulog(0)
+io.isulatln("Gising na!")
 
 # Kunin ang value ng isang environment variable gamit ang `kapaligiran()`
 # Itinakda ng test harness ang TOL_EXAMPLE.
-ang halaga = std.sistema.kapaligiran("TOL_EXAMPLE")
-std.io.isulatln("Ang TOL_EXAMPLE ay: {}", halaga)
+ang halaga = sistema.kapaligiran("TOL_EXAMPLE")
+io.isulatln("Ang TOL_EXAMPLE ay: {}", halaga)
 
 # Ang `mgaArgumento()` ay nagbabalik ng listahan ng mga argumento ng programa
-ang mga_argumento = std.sistema.mgaArgumento()
-std.io.isulatln("May argumento ba? {}", mga_argumento.haba() > 0) # totoo
+ang mga_argumento = sistema.mgaArgumento()
+io.isulatln("May argumento ba? {}", mga_argumento.haba() > 0) # totoo

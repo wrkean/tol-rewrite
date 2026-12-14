@@ -92,18 +92,6 @@ fn native(name: &'static str, arity: Arity, func: NativeFn) -> Value {
     Value::NativeFunction(Rc::new(NativeFunction { name, arity, func }))
 }
 
-/// The `std` module and everything under it.
-pub fn std_module() -> Value {
-    let mut std = Module::new("std");
-    std.insert("io", io_module());
-    std.insert("file", file_module());
-    std.insert("oras", oras_module());
-    std.insert("sistema", sistema_module());
-    std.insert("math", math_module());
-    std.insert("teksto", teksto_module());
-    Value::Module(Rc::new(std))
-}
-
 /// The `std.io` module.
 pub fn io_module() -> Value {
     let mut io = Module::new("io");
@@ -591,24 +579,17 @@ mod tests {
     }
 
     #[test]
-    fn std_exposes_io() {
-        let std = std_module();
-        let Value::Module(std) = std else {
+    fn io_exposes_functions() {
+        let Value::Module(io) = io_module() else {
             panic!("expected module");
-        };
-        let Some(Value::Module(io)) = std.get("io") else {
-            panic!("expected io module");
         };
         assert!(io.get("isulatln").is_some());
     }
 
     #[test]
     fn arity_is_checked_before_calling() {
-        let Value::Module(std) = std_module() else {
+        let Value::Module(io) = io_module() else {
             panic!("expected module");
-        };
-        let Some(Value::Module(io)) = std.get("io") else {
-            panic!("expected io module");
         };
         let Some(Value::NativeFunction(isulatln)) = io.get("isulatln") else {
             panic!("expected native function");

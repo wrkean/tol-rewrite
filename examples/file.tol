@@ -1,29 +1,29 @@
 # Ang `file` ay ang module para sa pagbasa at pagsulat ng mga file
 #
-# Bahagi na ng `std` ang lahat ng module, kaya `std.file` ang gamit dito
+# Bahagi na ng `std` ang lahat ng module, kaya `file` ang gamit dito
 # Isulat ang isang file gamit ang `isulat()`
-std.file.isulat("halimbawa.txt", "Kumusta, file!")
+file.isulat("halimbawa.txt", "Kumusta, file!")
 
 # Basahin ang buong laman ng file gamit ang `basahin()`
-ang laman = std.file.basahin("halimbawa.txt")
-std.io.isulatln("Laman ng file: {}", laman)
+ang laman = file.basahin("halimbawa.txt")
+io.isulatln("Laman ng file: {}", laman)
 
 # Magdagdag ng teksto sa dulo ng file gamit ang `idagdag()`
-std.file.idagdag("halimbawa.txt", " Mabuhay ang Tol!")
-std.io.isulatln("Bagong laman: {}", std.file.basahin("halimbawa.txt"))
+file.idagdag("halimbawa.txt", " Mabuhay ang Tol!")
+io.isulatln("Bagong laman: {}", file.basahin("halimbawa.txt"))
 
 # Gumawa ng direktoryo at maglagay ng mga file dito
-std.file.gawingDirektoryo("mga_tala")
-std.file.isulat("mga_tala/una.txt", "una")
-std.file.isulat("mga_tala/pangalawa.txt", "pangalawa")
+file.gawingDirektoryo("mga_tala")
+file.isulat("mga_tala/una.txt", "una")
+file.isulat("mga_tala/pangalawa.txt", "pangalawa")
 
 # Ilista ang mga nilalaman ng direktoryo gamit ang `ilista()`
-std.io.isulatln("Mga file sa direktoryo:")
-bawat entri sa std.file.ilista("mga_tala"):
-    std.io.isulatln("  - {}", entri)
+io.isulatln("Mga file sa direktoryo:")
+bawat entri sa file.ilista("mga_tala"):
+    io.isulatln("  - {}", entri)
 
 # Linisin: burahin ang mga file at direktoryo
-std.file.burahin("mga_tala/una.txt")
-std.file.burahin("mga_tala/pangalawa.txt")
-std.file.burahinDirektoryo("mga_tala")
-std.file.burahin("halimbawa.txt")
+file.burahin("mga_tala/una.txt")
+file.burahin("mga_tala/pangalawa.txt")
+file.burahinDirektoryo("mga_tala")
+file.burahin("halimbawa.txt")

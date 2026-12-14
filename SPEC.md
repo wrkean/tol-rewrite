@@ -139,12 +139,13 @@ These resolve the issues raised in the design critique. Each is a proposal to ap
 
 ### 3. One module access rule
 
-- **Stdlib modules are always available as `std.<module>`** (`std.io`, `std.math`, `std.teksto`, ...). No import is needed for the stdlib.
+- **Stdlib modules are always in scope by their bare name**: `io`, `file`, `oras`, `sistema`, `math`, `teksto`. No import and no `std` container.
+- Prelude names are fallbacks, not declarations: a user declaration may shadow one (but not differ from it only by case).
 - **`kunin` is only for user modules, and paths are always relative to the current file.** No leading `./` or `/` marker:
   - `kunin my_lib` → `./my_lib.tol`
   - `kunin lib/utils` → `./lib/utils.tol`
   - `kunin ../shared` → the parent directory
-- The old dual access (`std.io` *and* `io` after `kunin /io`) is removed.
+- The old `std.io` container and the `kunin /io` import are both removed.
 - `kunin /...` (stdlib imports) and the unimplemented `Root` path are removed. No `todo!()` may remain on a user-reachable path.
 
 ### 4. `klase` is redesigned
@@ -194,7 +195,7 @@ klase Tao:
         ibalik "Kumusta, " + sarili.pangalan
 
 ang bata = Tao("Juan", 10)
-std.io.isulatln(bata.bati())
+io.isulatln(bata.bati())
 ```
 
 Conventions:
@@ -250,6 +251,7 @@ Conventions:
 | Diagnostics | Keep `miette` |
 | Benchmark threshold | ≥1.3× geometric mean; no benchmark >10% slower |
 | `kunin` syntax | Simplified: relative identifier paths, no leading `./` or `/` |
+| Stdlib access | Bare names in the prelude (`io`, `math`, `teksto`, ...); no `std` container |
 | Class model | `sarili` + constructor call `Tao(...)` |
 | Stdlib source | Rust-native registry in v1; Tol modules only when practical |
 | Random | `rand` crate |

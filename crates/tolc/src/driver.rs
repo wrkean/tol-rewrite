@@ -295,7 +295,11 @@ fn global_names(analysis: &Analysis) -> Vec<String> {
         .iter()
         .map(|name| (*name).to_string())
         .collect();
-    names.extend(analysis.globals.iter().cloned());
+    for name in &analysis.globals {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
     names
 }
 
@@ -304,7 +308,12 @@ fn initial_globals(names: &[String]) -> Vec<Value> {
     names
         .iter()
         .map(|name| match name.as_str() {
-            "std" => builtins::std_module(),
+            "io" => builtins::io_module(),
+            "file" => builtins::file_module(),
+            "oras" => builtins::oras_module(),
+            "sistema" => builtins::sistema_module(),
+            "math" => builtins::math_module(),
+            "teksto" => builtins::teksto_module(),
             _ => Value::Null,
         })
         .collect()
@@ -392,15 +401,15 @@ mod tests {
     }
 
     #[test]
-    fn resolves_std_modules() {
-        let execution = run("ang x = std.io");
+    fn resolves_stdlib_modules() {
+        let execution = run("ang x = io");
         assert!(matches!(first_user_global(&execution), Value::Module(_)));
     }
 
     #[test]
-    fn all_std_modules_are_reachable() {
+    fn all_stdlib_modules_are_reachable() {
         for module in ["io", "file", "oras", "sistema", "math", "teksto"] {
-            let execution = run(&format!("ang x = std.{module}"));
+            let execution = run(&format!("ang x = {module}"));
             assert!(
                 matches!(first_user_global(&execution), Value::Module(_)),
                 "{module}"
@@ -409,8 +418,14 @@ mod tests {
     }
 
     #[test]
+    fn allows_shadowing_prelude_modules() {
+        let execution = run("ang math = 5\nang x = math + 1");
+        assert_eq!(execution.globals[analyzer::PRELUDE.len()], Value::Int(6));
+    }
+
+    #[test]
     fn calls_native_functions() {
-        let result = run_source("std.io.isulatln()");
+        let result = run_source("io.isulatln()");
         assert_eq!(result.diagnostics.len(), 1);
         assert!(
             result.diagnostics[0].message.contains("hindi bababa sa 1"),
@@ -616,7 +631,10 @@ mod tests {
         let result = run_file(&dir.join("main.tol"));
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
-        assert_eq!(execution.globals[2], Value::Int(10));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(10)
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -640,7 +658,10 @@ mod tests {
         let result = run_file(&dir.join("sub/main.tol"));
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
-        assert_eq!(execution.globals[3], Value::Int(3));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::Int(3)
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -678,7 +699,10 @@ mod tests {
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
         // std, my_lib, lihim, x
-        assert_eq!(execution.globals[3], Value::Int(1));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::Int(1)
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -694,12 +718,15 @@ mod tests {
         let dir = temp_dir("file");
         let path = dir.join("halimbawa.txt").display().to_string();
         let result = run_source(&format!(
-            "std.file.isulat(\"{path}\", \"Kumusta\")\nstd.file.idagdag(\"{path}\", \", mundo\")\nang x = std.file.basahin(\"{path}\")"
+            "file.isulat(\"{path}\", \"Kumusta\")\nfile.idagdag(\"{path}\", \", mundo\")\nang x = file.basahin(\"{path}\")"
         ));
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
-        assert_eq!(execution.globals[1], Value::str("Kumusta, mundo"));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len()],
+            Value::str("Kumusta, mundo")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -709,12 +736,12 @@ mod tests {
         let dir = temp_dir("file_list");
         let path = dir.display().to_string();
         let result = run_source(&format!(
-            "std.file.isulat(\"{path}/a.txt\", \"a\")\nstd.file.isulat(\"{path}/b.txt\", \"b\")\nang x = std.file.ilista(\"{path}\").haba()\nstd.file.burahin(\"{path}/a.txt\")\nstd.file.burahin(\"{path}/b.txt\")\nstd.file.burahinDirektoryo(\"{path}\")"
+            "file.isulat(\"{path}/a.txt\", \"a\")\nfile.isulat(\"{path}/b.txt\", \"b\")\nang x = file.ilista(\"{path}\").haba()\nfile.burahin(\"{path}/a.txt\")\nfile.burahin(\"{path}/b.txt\")\nfile.burahinDirektoryo(\"{path}\")"
         ));
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
-        assert_eq!(execution.globals[1], Value::Int(2));
+        assert_eq!(execution.globals[analyzer::PRELUDE.len()], Value::Int(2));
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -722,37 +749,63 @@ mod tests {
     #[test]
     fn system_and_time_modules_work() {
         let result = run_source(
-            "ang x = std.oras.kasalukuyan()\nang y = std.sistema.kapaligiran(\"PATH\")\nang z = std.sistema.kapaligiran(\"TOL_WALA_TALAGA\")",
+            "ang x = oras.kasalukuyan()\nang y = sistema.kapaligiran(\"PATH\")\nang z = sistema.kapaligiran(\"TOL_WALA_TALAGA\")",
         );
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let execution = result.execution.expect("execution");
-        assert!(matches!(execution.globals[1], Value::Float(_)));
-        assert!(matches!(execution.globals[2], Value::Str(_)));
-        assert_eq!(execution.globals[3], Value::Null);
+        assert!(matches!(
+            execution.globals[analyzer::PRELUDE.len()],
+            Value::Float(_)
+        ));
+        assert!(matches!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Str(_)
+        ));
+        assert_eq!(execution.globals[analyzer::PRELUDE.len() + 2], Value::Null);
     }
 
     #[test]
     fn math_module_works() {
         let execution = run(
-            "ang x = std.math.pow(2, 10)\nang y = std.math.sqrt(81)\nang z = std.math.random()\nang p = std.math.PI",
+            "ang x = math.pow(2, 10)\nang y = math.sqrt(81)\nang z = math.random()\nang p = math.PI",
         );
-        assert_eq!(execution.globals[1], Value::Float(1024.0));
-        assert_eq!(execution.globals[2], Value::Float(9.0));
-        assert!(matches!(execution.globals[3], Value::Float(v) if (0.0..1.0).contains(&v)));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len()],
+            Value::Float(1024.0)
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Float(9.0)
+        );
         assert!(
-            matches!(execution.globals[4], Value::Float(v) if (std::f64::consts::PI - 0.01..std::f64::consts::PI + 0.01).contains(&v))
+            matches!(execution.globals[analyzer::PRELUDE.len() + 2], Value::Float(v) if (0.0..1.0).contains(&v))
+        );
+        assert!(
+            matches!(execution.globals[analyzer::PRELUDE.len() + 3], Value::Float(v) if (std::f64::consts::PI - 0.01..std::f64::consts::PI + 0.01).contains(&v))
         );
     }
 
     #[test]
     fn teksto_module_works() {
         let execution = run(
-            "ang x = std.teksto.gawingMalalaki(\"abc\")\nang y = std.teksto.hatiin(\"a,b,c\", \",\")\nang z = std.teksto.piraso(\"Kumusta\", 0, 3)\nang w = std.teksto.naglalaman(\"Kumusta\", \"mus\")",
+            "ang x = teksto.gawingMalalaki(\"abc\")\nang y = teksto.hatiin(\"a,b,c\", \",\")\nang z = teksto.piraso(\"Kumusta\", 0, 3)\nang w = teksto.naglalaman(\"Kumusta\", \"mus\")",
         );
-        assert_eq!(execution.globals[1], Value::str("ABC"));
-        assert_eq!(execution.globals[2].to_string(), "[a, b, c]");
-        assert_eq!(execution.globals[3], Value::str("Kum"));
-        assert_eq!(execution.globals[4], Value::Bool(true));
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len()],
+            Value::str("ABC")
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1].to_string(),
+            "[a, b, c]"
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::str("Kum")
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 3],
+            Value::Bool(true)
+        );
     }
 }

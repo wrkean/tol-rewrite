@@ -9,7 +9,7 @@ redesign changes behavior:
 
 | Example | Change | Why |
 |---|---|---|
-| all | `kunin /math` etc. removed; use `std.math` | Stdlib is always `std.<module>`; `kunin` is for user modules only |
+| all | `kunin /math` etc. removed; use `math` | Stdlib modules are always in scope; `kunin` is for user modules only |
 | `listahan.tol` | `Lista.bago()` → `[]` | No type-name globals; an empty list is a list literal |
 | `klase.tol` | `Tao.bago(...)` → `Tao(...)`; the constructor uses `sarili` | Classes now have an explicit constructor and `sarili` |
 | `kumusta.tol` | unchanged behavior; stdin `Juan` | Golden corpus needs deterministic input |

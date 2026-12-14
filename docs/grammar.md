@@ -106,8 +106,8 @@ kunin lib/utils
 kunin ../shared
 ```
 
-`kunin` takes relative identifier paths only; the stdlib is always
-`std.<module>`.
+`kunin` takes relative identifier paths only. The stdlib modules (`io`,
+`file`, `oras`, `sistema`, `math`, `teksto`) are always in scope.
 
 ```tol,error
 kunin /io
