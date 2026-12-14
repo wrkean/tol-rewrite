@@ -104,11 +104,15 @@ impl Parser {
     }
 
     fn error_at(&mut self, span: Span, message: impl Into<String>) {
-        let mut diagnostic = Diagnostic::error(message);
-        if !span.is_empty() {
-            diagnostic = diagnostic.with_label(span, "dito");
-        }
-        self.diagnostics.push(diagnostic);
+        // At end of input the span is empty; point at the previous token so the
+        // report has something to underline.
+        let span = if span.is_empty() && self.current > 0 {
+            self.tokens[self.current - 1].span.clone()
+        } else {
+            span
+        };
+        self.diagnostics
+            .push(Diagnostic::error(message).with_label(span, "dito"));
     }
 
     fn expect_identifier(&mut self, what: &str) -> Option<(String, Span)> {

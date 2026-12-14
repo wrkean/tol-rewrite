@@ -123,7 +123,14 @@ impl Diagnostic {
             source: miette::NamedSource::new(source_name, source.to_string()),
         };
 
-        let handler = miette::GraphicalReportHandler::new_themed(miette::GraphicalTheme::none());
+        use std::io::IsTerminal;
+
+        let theme = if std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none() {
+            miette::GraphicalTheme::unicode()
+        } else {
+            miette::GraphicalTheme::unicode_nocolor()
+        };
+        let handler = miette::GraphicalReportHandler::new_themed(theme);
         let mut out = String::new();
         if handler.render_report(&mut out, &report).is_err() {
             return format!("{}: {}\n", self.severity.label(), self.message);
