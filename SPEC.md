@@ -52,7 +52,7 @@ The language author, and people learning to program with Tol.
 
 1. **Rust 2024**, same toolchain as `tol-lang`.
 2. **Cargo workspace** with `crates/tolc` (compiler + VM library) and `crates/tol` (CLI binary).
-3. **Keep the CLI verb** `tol takbo <file.tol>`; `takbo` is the only required command in v1.
+3. **CLI:** `tol takbo <file.tol>` runs a file, and `tol repl` opens a persistent interactive session.
 4. **Keep `miette`** for span diagnostics.
 5. **The stdlib ships with the binary** (embedded) so installation is one file and `TOL_STDLIB` is not required.
 6. **User-facing messages are Tagalog**; compiler internals and code identifiers are English.
@@ -86,6 +86,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 # Run a program
 cargo run -p tol --release -- takbo examples/kumusta.tol
+
+# Interactive session
+cargo run -p tol --release -- repl
 
 # Benchmarks (rewrite vs. tol-lang baseline)
 cargo bench -p tolc

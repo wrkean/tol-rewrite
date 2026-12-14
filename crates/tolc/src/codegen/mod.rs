@@ -34,7 +34,18 @@ pub fn compile(
     imports: &HashMap<String, ImportTarget>,
     module_id: usize,
 ) -> CompileOutput {
-    Compiler::new(globals, imports, module_id).compile(program)
+    Compiler::new(globals, imports, module_id).compile(program, false)
+}
+
+/// Compile one REPL input. If the last statement is an expression, its value is
+/// returned instead of discarded.
+pub fn compile_repl(
+    program: &Program,
+    globals: &[String],
+    imports: &HashMap<String, ImportTarget>,
+    module_id: usize,
+) -> CompileOutput {
+    Compiler::new(globals, imports, module_id).compile(program, true)
 }
 
 struct Local {
@@ -113,17 +124,33 @@ impl Compiler {
         }
     }
 
-    fn compile(mut self, program: &Program) -> CompileOutput {
-        for stmt in &program.statements {
+    fn compile(mut self, program: &Program, echo_last: bool) -> CompileOutput {
+        let statements = &program.statements;
+        let echo_index = if echo_last {
+            statements
+                .len()
+                .checked_sub(1)
+                .filter(|&index| matches!(&statements[index].kind, StmtKind::Expr(_)))
+        } else {
+            None
+        };
+
+        let end = echo_index.unwrap_or(statements.len());
+        for stmt in &statements[..end] {
             self.statement(stmt);
         }
 
-        let span = program
-            .statements
-            .last()
-            .map_or(0..0, |stmt| stmt.span.clone());
-        self.emit(OpCode::Null, span.clone());
-        self.emit(OpCode::Return, span);
+        if let Some(index) = echo_index {
+            let StmtKind::Expr(expr) = &statements[index].kind else {
+                unreachable!("echo index is an expression");
+            };
+            self.expression(expr);
+            self.emit(OpCode::Return, expr.span.clone());
+        } else {
+            let span = statements.last().map_or(0..0, |stmt| stmt.span.clone());
+            self.emit(OpCode::Null, span.clone());
+            self.emit(OpCode::Return, span);
+        }
 
         let context = self.functions.pop().expect("script context");
         CompileOutput {

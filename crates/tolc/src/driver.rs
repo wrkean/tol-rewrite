@@ -64,18 +64,7 @@ pub fn run_source(source: &str) -> RunResult {
         };
     }
 
-    let mut imports = HashMap::new();
-    for stmt in &parsed.program.statements {
-        if let StmtKind::Import { segments } = &stmt.kind
-            && segments.len() == 1
-            && builtins::is_stdlib_module(&segments[0])
-        {
-            imports.insert(
-                segments.join("/"),
-                ImportTarget::Stdlib(segments[0].clone()),
-            );
-        }
-    }
+    let imports = stdlib_imports(&parsed.program);
 
     let module = LoadedModule {
         id: 0,
@@ -310,6 +299,148 @@ fn execute_modules(
             execution: None,
             sources,
         },
+    }
+}
+
+/// Resolve the standard library imports of a program.
+fn stdlib_imports(program: &Program) -> HashMap<String, ImportTarget> {
+    let mut imports = HashMap::new();
+    for stmt in &program.statements {
+        if let StmtKind::Import { segments } = &stmt.kind
+            && segments.len() == 1
+            && builtins::is_stdlib_module(&segments[0])
+        {
+            imports.insert(
+                segments.join("/"),
+                ImportTarget::Stdlib(segments[0].clone()),
+            );
+        }
+    }
+    imports
+}
+
+/// The result of one REPL evaluation.
+#[derive(Debug, Default)]
+pub struct EvalResult {
+    pub diagnostics: Vec<Diagnostic>,
+    pub value: Option<Value>,
+}
+
+/// A persistent REPL session: globals and declarations survive between inputs.
+pub struct Session {
+    /// Everything entered so far, used to resolve names and catch collisions.
+    program: Program,
+    global_names: Vec<String>,
+    globals: Vec<Value>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Session {
+    pub fn new() -> Self {
+        let global_names: Vec<String> = analyzer::PRELUDE
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+        let globals = initial_globals(&global_names);
+        Self {
+            program: Program::default(),
+            global_names,
+            globals,
+        }
+    }
+
+    /// Evaluate one input. A failed input leaves the session unchanged.
+    pub fn eval(&mut self, source: &str) -> EvalResult {
+        let lexed = lexer::lex(source);
+        if !lexed.diagnostics.is_empty() {
+            return EvalResult {
+                diagnostics: lexed.diagnostics,
+                value: None,
+            };
+        }
+
+        let parsed = parser::parse(lexed.tokens);
+        if !parsed.diagnostics.is_empty() {
+            return EvalResult {
+                diagnostics: parsed.diagnostics,
+                value: None,
+            };
+        }
+        if parsed.program.statements.is_empty() {
+            return EvalResult::default();
+        }
+
+        let history_len = self.program.statements.len();
+        let globals_len = self.globals.len();
+        self.program
+            .statements
+            .extend(parsed.program.statements.iter().cloned());
+
+        let analysis = analyzer::analyze(&self.program);
+        if !analysis.diagnostics.is_empty() {
+            self.program.statements.truncate(history_len);
+            return EvalResult {
+                diagnostics: analysis.diagnostics,
+                value: None,
+            };
+        }
+
+        let names = global_names(&analysis);
+        while self.globals.len() < names.len() {
+            self.globals.push(Value::Null);
+        }
+        let previous_names = std::mem::replace(&mut self.global_names, names);
+
+        let snippet = Program {
+            statements: parsed.program.statements,
+        };
+        let imports = stdlib_imports(&snippet);
+        let compiled = codegen::compile_repl(&snippet, &self.global_names, &imports, 0);
+        if !compiled.diagnostics.is_empty() {
+            self.program.statements.truncate(history_len);
+            self.globals.truncate(globals_len);
+            self.global_names = previous_names;
+            return EvalResult {
+                diagnostics: compiled.diagnostics,
+                value: None,
+            };
+        }
+
+        let function = Rc::new(Function::new("repl", 0, 0, 0, compiled.chunk));
+        let module = ModuleRuntime {
+            name: "repl".to_string(),
+            function,
+            global_names: self.global_names.clone(),
+        };
+        let globals = std::mem::take(&mut self.globals);
+        let backup = globals.clone();
+
+        match Vm::new(vec![module], globals, builtins::stdlib()).run(0) {
+            Ok(result) => {
+                self.globals = result.globals;
+                EvalResult {
+                    diagnostics: Vec::new(),
+                    value: Some(result.value),
+                }
+            }
+            Err(error) => {
+                self.globals = backup;
+                self.globals.truncate(globals_len);
+                self.global_names = previous_names;
+                self.program.statements.truncate(history_len);
+                EvalResult {
+                    diagnostics: vec![
+                        Diagnostic::error(error.message).with_label(error.span, "dito nangyari"),
+                    ],
+                    value: None,
+                }
+            }
+        }
     }
 }
 
@@ -803,6 +934,62 @@ mod tests {
         );
         assert!(
             matches!(execution.globals[analyzer::PRELUDE.len() + 4], Value::Float(v) if (std::f64::consts::PI - 0.01..std::f64::consts::PI + 0.01).contains(&v))
+        );
+    }
+
+    #[test]
+    fn session_keeps_state_between_inputs() {
+        let mut session = Session::new();
+        assert!(session.eval("ang x = 1").diagnostics.is_empty());
+
+        let result = session.eval("x + 1");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert_eq!(result.value, Some(Value::Int(2)));
+    }
+
+    #[test]
+    fn session_keeps_functions() {
+        let mut session = Session::new();
+        assert!(
+            session
+                .eval("paraan doble(n):\n    ibalik n * 2")
+                .diagnostics
+                .is_empty()
+        );
+
+        let result = session.eval("doble(21)");
+        assert_eq!(result.value, Some(Value::Int(42)));
+    }
+
+    #[test]
+    fn session_survives_runtime_errors() {
+        let mut session = Session::new();
+        session.eval("ang x = 1");
+
+        let failed = session.eval("ang y = \"a\" - 1");
+        assert!(!failed.diagnostics.is_empty());
+
+        assert_eq!(session.eval("x").value, Some(Value::Int(1)));
+    }
+
+    #[test]
+    fn session_rejects_redeclaration_without_losing_state() {
+        let mut session = Session::new();
+        session.eval("ang x = 1");
+
+        let failed = session.eval("ang x = 2");
+        assert!(!failed.diagnostics.is_empty());
+
+        assert_eq!(session.eval("x").value, Some(Value::Int(1)));
+    }
+
+    #[test]
+    fn session_imports_stdlib() {
+        let mut session = Session::new();
+        assert!(session.eval("kunin math").diagnostics.is_empty());
+        assert_eq!(
+            session.eval("math.pow(2, 10)").value,
+            Some(Value::Float(1024.0))
         );
     }
 

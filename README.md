@@ -19,10 +19,14 @@ cargo run -p tol --release -- takbo examples/kumusta.tol
 The CLI is `tol`:
 
 ```sh
-tol takbo path/to/script.tol
+tol takbo path/to/script.tol   # run a file
+tol repl                      # interactive session
 tol --version
 tol --help
 ```
+
+The REPL keeps globals between inputs, supports multi-line blocks (finish with
+a blank line), and accepts `:quit` to exit.
 
 ## Test and benchmark
 

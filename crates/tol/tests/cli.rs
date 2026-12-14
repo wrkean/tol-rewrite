@@ -85,6 +85,38 @@ fn reports_compile_errors_with_nonzero_exit() {
 }
 
 #[test]
+fn repl_evaluates_input() {
+    use std::{io::Write, process::Stdio};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tol"))
+        .arg("repl")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn repl");
+
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"ang x = 1\nx + 1\n")
+        .expect("write input");
+    let output = child.wait_with_output().expect("wait for repl");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains('2'),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
 fn runs_programs_with_imports() {
     let dir = std::env::temp_dir().join(format!("tol_cli_imports_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
