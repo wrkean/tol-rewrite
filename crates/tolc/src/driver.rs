@@ -397,6 +397,17 @@ mod tests {
     }
 
     #[test]
+    fn all_std_modules_are_reachable() {
+        for module in ["io", "file", "oras", "sistema", "math", "teksto"] {
+            let execution = run(&format!("ang x = std.{module}"));
+            assert!(
+                matches!(first_user_global(&execution), Value::Module(_)),
+                "{module}"
+            );
+        }
+    }
+
+    #[test]
     fn calls_native_functions() {
         let result = run_source("std.io.isulatln()");
         assert_eq!(result.diagnostics.len(), 1);

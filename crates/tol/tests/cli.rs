@@ -59,3 +59,54 @@ fn prints_version() {
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("tol"));
 }
+
+#[test]
+fn prints_help() {
+    let output = run_tol(&["--help"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("takbo"));
+}
+
+#[test]
+fn takbo_requires_a_path() {
+    let output = run_tol(&["takbo"]);
+    assert!(!output.status.success());
+}
+
+#[test]
+fn reports_compile_errors_with_nonzero_exit() {
+    let path = temp_program("compile_error", "ang Teksto = 1\nang teksto = 2\n");
+    let output = run_tol(&["takbo", path.to_str().unwrap()]);
+    let _ = fs::remove_file(&path);
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("malaki/maliit"), "{stderr}");
+}
+
+#[test]
+fn runs_programs_with_imports() {
+    let dir = std::env::temp_dir().join(format!("tol_cli_imports_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("main.tol"),
+        "kunin my_lib\nstd.io.isulatln(\"{}\", my_lib.doble(21))\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("my_lib.tol"),
+        "paraan doble(n):\n    ibalik n * 2\n",
+    )
+    .unwrap();
+
+    let output = run_tol(&["takbo", dir.join("main.tol").to_str().unwrap()]);
+    let _ = fs::remove_dir_all(&dir);
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+}
