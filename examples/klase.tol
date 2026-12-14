@@ -1,0 +1,27 @@
+# Ang mga klase ay pwede magmay-ari ng mga paraan o mga pangalan
+#
+# Ang `bago` ay ang constructor: tinatawag ito kapag ginawa ang instance.
+# Ang `sarili` ay tumutukoy sa instance na ginagawa.
+klase Tao:
+    paraan bago(pangalan, edad):
+        sarili.pangalan = pangalan
+        sarili.edad = edad
+
+# Tao na bata na may pangalang John at edad 10
+ang bata = Tao("John", 10)
+
+# Tao na matanda na may pangalang Crisostomo at edad 70
+ang matanda = Tao("Crisostomo", 70)
+
+std.io.isulatln("Pangalan ng bata: {}", bata.pangalan)
+std.io.isulatln("Edad ng bata: {}", bata.edad)
+
+std.io.isulatln("Pangalan ng matanda: {}", matanda.pangalan)
+std.io.isulatln("Edad ng matanda: {}", matanda.edad)
+
+# Pwede ring gumawa ng klaseng walang laman
+klase WalangLaman
+
+# Wala itong mga pangalan o paraan, kaya wala din halos itong saysay
+ang walang_laman = WalangLaman()
+std.io.isulatln("{}", walang_laman)

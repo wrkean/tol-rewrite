@@ -865,6 +865,30 @@ impl Vm {
                     )),
                 }
             }
+            Value::Str(text) => match name {
+                "bilangNumero" => {
+                    if !args.is_empty() {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "walang argumento ang `bilangNumero`",
+                        ));
+                    }
+                    if let Ok(value) = text.parse::<i64>() {
+                        Ok(Value::Int(value))
+                    } else if let Ok(value) = text.parse::<f64>() {
+                        Ok(Value::Float(value))
+                    } else {
+                        Err(runtime_error(
+                            span.clone(),
+                            format!("hindi numero ang `{text}`"),
+                        ))
+                    }
+                }
+                _ => Err(runtime_error(
+                    span.clone(),
+                    format!("wala ang method na `{name}` sa teksto"),
+                )),
+            },
             other => Err(runtime_error(
                 span.clone(),
                 format!(

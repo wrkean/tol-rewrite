@@ -1,0 +1,34 @@
+# Ang `teksto` ay isang module na nagbibigay ng mga paraan para sa pag-manipulate ng mga teksto
+#
+# Bahagi na ito ng `std`, kaya `std.teksto` ang gamit
+
+ang pangungusap = "Kumusta Mundo ng Tol"
+
+# Palitan ang lahat ng malalaking titik ng maliliit (at kabaliktaran)
+std.io.isulatln("{}", std.teksto.gawingMalalaki(pangungusap)) # KUMUSTA MUNDO NG TOL
+std.io.isulatln("{}", std.teksto.gawingMaliit(pangungusap)) # kumusta mundo ng tol
+
+# Tanggalin ang mga dagdag na espasyo sa simula at dulo gamit ang `gupitin()`
+ang may_espasyo = "   may espasyo sa magkabilang dulo   "
+std.io.isulatln("{}", std.teksto.gupitin(may_espasyo)) # may espasyo sa magkabilang dulo
+
+# Hanapin kung nasa loob ang isang bahagi gamit ang `naglalaman()`,
+# `nagsisimulaSa()`, at `nagtataposSa()`
+std.io.isulatln("{}", std.teksto.naglalaman(pangungusap, "Mundo")) # totoo
+std.io.isulatln("{}", std.teksto.nagsisimulaSa(pangungusap, "Kumusta")) # totoo
+std.io.isulatln("{}", std.teksto.nagtataposSa(pangungusap, "Tol")) # totoo
+
+# Kunin ang isang bahagi ng teksto gamit ang `piraso()`
+std.io.isulatln("{}", std.teksto.piraso(pangungusap, 0, 7)) # Kumusta
+
+# Palitan ang mga bahagi ng teksto gamit ang `palitan()`
+ang pinalitan = std.teksto.palitan(pangungusap, "Tol", "Wika")
+std.io.isulatln("{}", pinalitan) # Kumusta Mundo ng Wika
+
+# Hatiin ang teksto gamit ang isang separator gamit ang `hatiin()`
+ang mga_letra = std.teksto.hatiin("a,b,c,d", ",")
+bawat letra sa mga_letra:
+    std.io.isulatln("{}", letra) # a, b, c, d
+
+# Ulitin ang teksto gamit ang `ulitin()`
+std.io.isulatln("{}", std.teksto.ulitin("ha", 3)) # hahaha

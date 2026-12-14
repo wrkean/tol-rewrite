@@ -1,0 +1,11 @@
+# Ang `kung` ay ginagamit kung gusto mo lang gawin ang
+# bahagi ng code kung ang isang kondisyon ay totoo
+std.io.isulat("Magbigay ng numero: ")
+ang numero = std.io.input().bilangNumero()
+
+kung numero > 0:
+    std.io.isulatln("Ang numero ay positibo")
+kundi numero < 0:
+    std.io.isulatln("Ang numero ay negatibo")
+kungwala:
+    std.io.isulatln("Ang numero ay 0")

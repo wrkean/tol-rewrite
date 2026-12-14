@@ -294,7 +294,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 17: CLI polish**
+- [x] **Task 17: CLI polish**
 
   **Description:** Finalize `tol takbo`, `--version`, `--help`, exit codes, and stderr diagnostics.
 
@@ -313,13 +313,13 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
 ## Checkpoint: Modules and stdlib
 
-- [ ] Every stdlib module is reachable as `std.<module>` with no import
-- [ ] `kunin my_lib` and `kunin ../shared` resolve relative to the current file
+- [x] Every stdlib module is reachable as `std.<module>` with no import
+- [x] `kunin my_lib` and `kunin ../shared` resolve relative to the current file
 - [ ] Review with human before proceeding
 
 ## Phase 4: Parity, performance, documentation
 
-- [ ] **Task 18: Port all examples and build the golden-output harness**
+- [x] **Task 18: Port all examples and build the golden-output harness**
 
   **Description:** Run every `examples/*.tol`, record expected output, and document each deliberate behavior change (e.g. `kunin /math` → `std.math`).
 
