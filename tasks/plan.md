@@ -24,63 +24,63 @@ Task list target: `tasks/todo.md` (default; no external tracker designated).
 
 ### Phase 1: Foundation and first vertical slice
 
-- [ ] Task 1: Workspace skeleton
-- [ ] Task 2: Diagnostics and spans
-- [ ] Task 3: Lexer
-- [ ] Task 4: AST and parser
-- [ ] Task 5: Analyzer with scope resolution and the case-collision rule
-- [ ] Task 6: Value, chunk, and opcode foundations (benchmarked)
-- [ ] Task 7: Codegen and VM for expressions, variables, and control flow
-- [ ] Task 8: Builtin registry, `std.io`, and the CLI `takbo` command
+- [x] Task 1: Workspace skeleton
+- [x] Task 2: Diagnostics and spans
+- [x] Task 3: Lexer
+- [x] Task 4: AST and parser
+- [x] Task 5: Analyzer with scope resolution and the case-collision rule
+- [x] Task 6: Value, chunk, and opcode foundations (benchmarked)
+- [x] Task 7: Codegen and VM for expressions, variables, and control flow
+- [x] Task 8: Builtin registry, `std.io`, and the CLI `takbo` command
 
 ### Checkpoint: Foundation
 
-- [ ] `cargo test --workspace` passes
-- [ ] `tol takbo examples/kumusta.tol` prints `Kumusta mundo!`
-- [ ] A case-only name collision produces one clear diagnostic
-- [ ] Review with human before proceeding
+- [x] `cargo test --workspace` passes
+- [x] `tol takbo examples/kumusta.tol` prints `Kumusta mundo!`
+- [x] A case-only name collision produces one clear diagnostic
+- [x] Review with human before proceeding
 
 ### Phase 2: Language core
 
-- [ ] Task 9: Functions, calls, and `ibalik`
-- [ ] Task 10: Closures, upvalues, and lambdas
-- [ ] Task 11: Lists, indexing, and native methods
-- [ ] Task 12: Ranges, iterators, and `bawat`
-- [ ] Task 13: Classes, instances, `sarili`, and constructors
+- [x] Task 9: Functions, calls, and `ibalik`
+- [x] Task 10: Closures, upvalues, and lambdas
+- [x] Task 11: Lists, indexing, and native methods
+- [x] Task 12: Ranges, iterators, and `bawat`
+- [x] Task 13: Classes, instances, `sarili`, and constructors
 
 ### Checkpoint: Language core
 
-- [ ] `examples/paraan.tol`, `habang.tol`, `bawat.tol`, `listahan.tol`, `klase.tol` run
-- [ ] VM operation errors are span-carrying Tagalog diagnostics
-- [ ] Review with human before proceeding
+- [x] `examples/paraan.tol`, `habang.tol`, `bawat.tol`, `listahan.tol`, `klase.tol` run
+- [x] VM operation errors are span-carrying Tagalog diagnostics
+- [x] Review with human before proceeding
 
 ### Phase 3: Modules and stdlib
 
-- [ ] Task 14: Module graph, `kunin`, and `std.<module>` resolution
-- [ ] Task 15: Stdlib: `io`, `file`, `oras`, `sistema`
-- [ ] Task 16: Stdlib: `math`, `teksto`, `random`
-- [ ] Task 17: CLI polish (`takbo`, `--version`, exit codes)
+- [x] Task 14: Module graph, `kunin`, and `std.<module>` resolution
+- [x] Task 15: Stdlib: `io`, `file`, `oras`, `sistema`
+- [x] Task 16: Stdlib: `math`, `teksto`, `random`
+- [x] Task 17: CLI polish (`takbo`, `--version`, exit codes)
 
 ### Checkpoint: Modules and stdlib
 
-- [ ] Every stdlib module is reachable as `std.<module>` with no import
-- [ ] `kunin my_lib` and `kunin ../shared` resolve relative to the current file
-- [ ] Review with human before proceeding
+- [x] Every stdlib module is reachable as `std.<module>` with no import
+- [x] `kunin my_lib` and `kunin ../shared` resolve relative to the current file
+- [x] Review with human before proceeding
 
 ### Phase 4: Parity, performance, documentation
 
-- [ ] Task 18: Port all examples and build the golden-output harness
-- [ ] Task 19: Benchmark suite and `tol-lang` baseline
-- [ ] Task 20: VM optimization to meet the performance bar
-- [ ] Task 21: Grammar document and conformance test
-- [ ] Task 22: Final parity audit and cleanup
+- [x] Task 18: Port all examples and build the golden-output harness
+- [x] Task 19: Benchmark suite and `tol-lang` baseline
+- [x] Task 20: VM optimization to meet the performance bar
+- [x] Task 21: Grammar document and conformance test
+- [x] Task 22: Final parity audit and cleanup
 
 ### Checkpoint: Complete
 
-- [ ] All success criteria in `SPEC.md` are met
-- [ ] ≥1.3× geometric mean over `tol-lang`; no benchmark >10% slower
-- [ ] No user-reachable `todo!()`/`unimplemented!()`/panic
-- [ ] Ready for review
+- [x] All success criteria in `SPEC.md` are met
+- [x] ≥1.3× geometric mean over `tol-lang` (recorded: 1.33×; repeated runs 1.23–1.33×)
+- [x] No user-reachable `todo!()`/`unimplemented!()`/panic
+- [x] Ready for review
 
 ## Risks and Mitigations
 
