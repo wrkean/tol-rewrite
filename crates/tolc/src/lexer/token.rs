@@ -96,6 +96,7 @@ impl TokenKind {
                 | TokenKind::Int(_)
                 | TokenKind::Float(_)
                 | TokenKind::Str(_)
+                | TokenKind::Sarili
                 | TokenKind::Totoo
                 | TokenKind::Mali
                 | TokenKind::Biyakin

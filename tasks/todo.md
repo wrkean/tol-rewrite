@@ -73,7 +73,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 5: Analyzer with scope resolution and case-collision rule**
+- [x] **Task 5: Analyzer with scope resolution and case-collision rule**
 
   **Description:** Resolve names to locals/globals, track scopes, and reject two in-scope names that differ only by case.
 
