@@ -167,7 +167,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 10: Closures, upvalues, and lambdas**
+- [x] **Task 10: Closures, upvalues, and lambdas**
 
   **Description:** Capture enclosing locals and implement `|x| expr` lambdas.
 

@@ -9,7 +9,7 @@ use std::{cmp::Ordering, fmt, rc::Rc};
 
 use crate::builtins::{Module, NativeFunction};
 
-use super::function::Function;
+use super::function::{Closure, Function};
 
 /// A Tol runtime value.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +20,7 @@ pub enum Value {
     Float(f64),
     Str(Rc<str>),
     Function(Rc<Function>),
+    Closure(Rc<Closure>),
     NativeFunction(Rc<NativeFunction>),
     Module(Rc<Module>),
 }
@@ -39,6 +40,7 @@ impl Value {
             Value::Float(_) => "lutang",
             Value::Str(_) => "teksto",
             Value::Function(_) => "paraan",
+            Value::Closure(_) => "paraan",
             Value::NativeFunction(_) => "paraang native",
             Value::Module(_) => "module",
         }
@@ -187,6 +189,7 @@ impl fmt::Display for Value {
             Value::Float(value) => write!(f, "{value}"),
             Value::Str(value) => f.write_str(value),
             Value::Function(function) => write!(f, "<paraan {}>", function.name),
+            Value::Closure(closure) => write!(f, "{closure}"),
             Value::NativeFunction(function) => write!(f, "<paraan {}>", function.name),
             Value::Module(module) => write!(f, "<module {}>", module.name),
         }

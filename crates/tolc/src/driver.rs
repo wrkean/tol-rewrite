@@ -216,6 +216,26 @@ mod tests {
     }
 
     #[test]
+    fn evaluates_lambdas() {
+        let execution = run("ang f = |x| x * 2\nang y = f(5)");
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(10)
+        );
+    }
+
+    #[test]
+    fn closures_capture_mutable_upvalues() {
+        let execution = run(
+            "paraan counter():\n    ang n = 0\n    ibalik |x| n += x\nang c = counter()\nc(1)\nc(2)\nang x = c(0)",
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::Int(3)
+        );
+    }
+
+    #[test]
     fn reports_undefined_names_before_running() {
         let result = run_source("x = 1");
         assert!(result.diagnostics[0].message.contains("hindi kilala"));

@@ -17,11 +17,17 @@ pub enum OpCode {
     False,
     /// Discard the top of the stack.
     Pop,
+    /// Close the upvalue pointing at the top of the stack.
+    CloseUpvalue,
 
     /// Push a local: `u8` slot.
     GetLocal,
     /// Store the top of the stack in a local: `u8` slot.
     SetLocal,
+    /// Push an upvalue: `u8` index.
+    GetUpvalue,
+    /// Store the top of the stack in an upvalue: `u8` index.
+    SetUpvalue,
     /// Push a global: `u16` index.
     GetGlobal,
     /// Store the top of the stack in a global: `u16` index.
@@ -54,6 +60,9 @@ pub enum OpCode {
 
     /// Call a function: `u8` argument count.
     Call,
+    /// Create a closure from a function constant (`u16` index) followed by
+    /// two bytes per upvalue: `is_local` and the index.
+    Closure,
     /// Return from the current function.
     Return,
 }
@@ -74,8 +83,11 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::True as u8 => Self::True,
             b if b == Self::False as u8 => Self::False,
             b if b == Self::Pop as u8 => Self::Pop,
+            b if b == Self::CloseUpvalue as u8 => Self::CloseUpvalue,
             b if b == Self::GetLocal as u8 => Self::GetLocal,
             b if b == Self::SetLocal as u8 => Self::SetLocal,
+            b if b == Self::GetUpvalue as u8 => Self::GetUpvalue,
+            b if b == Self::SetUpvalue as u8 => Self::SetUpvalue,
             b if b == Self::GetGlobal as u8 => Self::GetGlobal,
             b if b == Self::SetGlobal as u8 => Self::SetGlobal,
             b if b == Self::GetField as u8 => Self::GetField,
@@ -96,6 +108,7 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::JumpIfFalse as u8 => Self::JumpIfFalse,
             b if b == Self::JumpIfTrue as u8 => Self::JumpIfTrue,
             b if b == Self::Call as u8 => Self::Call,
+            b if b == Self::Closure as u8 => Self::Closure,
             b if b == Self::Return as u8 => Self::Return,
             other => return Err(other),
         })
@@ -114,8 +127,11 @@ mod tests {
             OpCode::True,
             OpCode::False,
             OpCode::Pop,
+            OpCode::CloseUpvalue,
             OpCode::GetLocal,
             OpCode::SetLocal,
+            OpCode::GetUpvalue,
+            OpCode::SetUpvalue,
             OpCode::GetGlobal,
             OpCode::SetGlobal,
             OpCode::GetField,
@@ -136,6 +152,7 @@ mod tests {
             OpCode::JumpIfFalse,
             OpCode::JumpIfTrue,
             OpCode::Call,
+            OpCode::Closure,
             OpCode::Return,
         ];
 

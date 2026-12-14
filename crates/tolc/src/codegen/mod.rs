@@ -1,12 +1,11 @@
 //! Bytecode generation.
 
-use std::collections::HashMap;
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
 use crate::diagnostics::{Diagnostic, Span};
 use crate::parser::ast::{
-    AssignOp, BinaryOp, Block, Expr, ExprKind, Function as AstFunction, Program, Stmt, StmtKind,
-    UnaryOp,
+    AssignOp, BinaryOp, Block, Expr, ExprKind, Function as AstFunction, Param, Program, Stmt,
+    StmtKind, UnaryOp,
 };
 use crate::vm::{chunk::Chunk, function::Function as VmFunction, opcode::OpCode, value::Value};
 
@@ -26,6 +25,14 @@ pub fn compile(program: &Program, globals: &[String]) -> CompileOutput {
 struct Local {
     name: String,
     depth: usize,
+    captured: bool,
+}
+
+/// Where a captured upvalue comes from, in the enclosing function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpvalueSource {
+    Local(u8),
+    Upvalue(u8),
 }
 
 struct LoopContext {
@@ -33,12 +40,41 @@ struct LoopContext {
     breaks: Vec<usize>,
 }
 
-struct Compiler {
+/// The state of one function being compiled. The compiler keeps a stack of
+/// these; the last one is the function currently being written.
+struct FunctionContext {
     chunk: Chunk,
-    globals: HashMap<String, u16>,
     locals: Vec<Local>,
     scope_depth: usize,
+    upvalues: Vec<UpvalueSource>,
     loops: Vec<LoopContext>,
+}
+
+impl FunctionContext {
+    fn new(is_script: bool) -> Self {
+        let locals = if is_script {
+            Vec::new()
+        } else {
+            vec![Local {
+                name: String::new(),
+                depth: 0,
+                captured: false,
+            }]
+        };
+
+        Self {
+            chunk: Chunk::default(),
+            locals,
+            scope_depth: 0,
+            upvalues: Vec::new(),
+            loops: Vec::new(),
+        }
+    }
+}
+
+struct Compiler {
+    functions: Vec<FunctionContext>,
+    globals: HashMap<String, u16>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -51,11 +87,8 @@ impl Compiler {
             .collect();
 
         Self {
-            chunk: Chunk::default(),
+            functions: vec![FunctionContext::new(true)],
             globals,
-            locals: Vec::new(),
-            scope_depth: 0,
-            loops: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -72,30 +105,33 @@ impl Compiler {
         self.emit(OpCode::Null, span.clone());
         self.emit(OpCode::Return, span);
 
+        let context = self.functions.pop().expect("script context");
         CompileOutput {
-            chunk: self.chunk,
+            chunk: context.chunk,
             diagnostics: self.diagnostics,
         }
     }
 
     // ---- emitting ----
 
+    fn current(&self) -> &FunctionContext {
+        self.functions.last().expect("function context")
+    }
+
+    fn current_mut(&mut self) -> &mut FunctionContext {
+        self.functions.last_mut().expect("function context")
+    }
+
     fn emit(&mut self, op: OpCode, span: Span) {
-        self.chunk.write(op, span);
+        self.current_mut().chunk.write(op, span);
     }
 
     fn emit_byte(&mut self, byte: u8, span: Span) {
-        self.chunk.write_byte(byte, span);
+        self.current_mut().chunk.write_byte(byte, span);
     }
 
     fn emit_u16(&mut self, value: u16, span: Span) {
-        self.chunk.write_u16(value, span);
-    }
-
-    fn emit_constant(&mut self, value: Value, span: Span) {
-        let index = self.chunk.add_constant(value);
-        self.emit(OpCode::Constant, span.clone());
-        self.emit_u16(index, span);
+        self.current_mut().chunk.write_u16(value, span);
     }
 
     /// Emit a jump with a placeholder target and return the operand offset.
@@ -103,12 +139,12 @@ impl Compiler {
         self.emit(op, span.clone());
         self.emit_byte(0xff, span.clone());
         self.emit_byte(0xff, span);
-        self.chunk.len() - 2
+        self.current().chunk.len() - 2
     }
 
     fn patch_jump(&mut self, offset: usize) {
-        let target = u16::try_from(self.chunk.len()).expect("chunk too large");
-        self.chunk.patch_u16(offset, target);
+        let target = u16::try_from(self.current().chunk.len()).expect("chunk too large");
+        self.current_mut().chunk.patch_u16(offset, target);
     }
 
     fn emit_loop(&mut self, target: usize, span: Span) {
@@ -117,33 +153,64 @@ impl Compiler {
         self.emit_u16(target, span);
     }
 
+    fn emit_closure(&mut self, function: Rc<VmFunction>, upvalues: &[UpvalueSource], span: Span) {
+        let index = self
+            .current_mut()
+            .chunk
+            .add_constant(Value::Function(function));
+        self.emit(OpCode::Closure, span.clone());
+        self.emit_u16(index, span.clone());
+        for source in upvalues {
+            let (is_local, index) = match source {
+                UpvalueSource::Local(index) => (1u8, *index),
+                UpvalueSource::Upvalue(index) => (0u8, *index),
+            };
+            self.emit_byte(is_local, span.clone());
+            self.emit_byte(index, span.clone());
+        }
+    }
+
     // ---- scopes ----
 
+    fn scope_depth(&self) -> usize {
+        self.current().scope_depth
+    }
+
     fn begin_scope(&mut self) {
-        self.scope_depth += 1;
+        self.current_mut().scope_depth += 1;
     }
 
     fn end_scope(&mut self, span: Span) {
-        self.scope_depth -= 1;
-        while self
+        let context = self.current_mut();
+        context.scope_depth -= 1;
+
+        while context
             .locals
             .last()
-            .is_some_and(|local| local.depth > self.scope_depth)
+            .is_some_and(|local| local.depth > context.scope_depth)
         {
-            self.emit(OpCode::Pop, span.clone());
-            self.locals.pop();
+            let local = context.locals.pop().expect("local");
+            let op = if local.captured {
+                OpCode::CloseUpvalue
+            } else {
+                OpCode::Pop
+            };
+            context.chunk.write(op, span.clone());
         }
     }
 
     fn declare_local(&mut self, name: &str) {
-        self.locals.push(Local {
+        let depth = self.current().scope_depth;
+        self.current_mut().locals.push(Local {
             name: name.to_string(),
-            depth: self.scope_depth,
+            depth,
+            captured: false,
         });
     }
 
     fn resolve_local(&self, name: &str) -> Option<u8> {
-        self.locals
+        self.current()
+            .locals
             .iter()
             .rposition(|local| local.name == name)
             .and_then(|index| u8::try_from(index).ok())
@@ -153,10 +220,49 @@ impl Compiler {
         self.globals.get(name).copied()
     }
 
+    /// Resolve a name captured from an enclosing function, adding upvalue
+    /// descriptors at every level on the way out.
+    fn resolve_upvalue(&mut self, name: &str) -> Option<u8> {
+        self.resolve_upvalue_at(self.functions.len() - 1, name)
+    }
+
+    fn resolve_upvalue_at(&mut self, function_index: usize, name: &str) -> Option<u8> {
+        if function_index == 0 {
+            return None;
+        }
+        let parent = function_index - 1;
+
+        let local_slot = self.functions[parent]
+            .locals
+            .iter()
+            .rposition(|local| local.name == name)
+            .and_then(|index| u8::try_from(index).ok());
+
+        if let Some(slot) = local_slot {
+            self.functions[parent].locals[slot as usize].captured = true;
+            return Some(self.add_upvalue(function_index, UpvalueSource::Local(slot)));
+        }
+
+        let upvalue = self.resolve_upvalue_at(parent, name)?;
+        Some(self.add_upvalue(function_index, UpvalueSource::Upvalue(upvalue)))
+    }
+
+    fn add_upvalue(&mut self, function_index: usize, source: UpvalueSource) -> u8 {
+        let upvalues = &mut self.functions[function_index].upvalues;
+        if let Some(index) = upvalues.iter().position(|existing| *existing == source) {
+            return index as u8;
+        }
+        upvalues.push(source);
+        (upvalues.len() - 1) as u8
+    }
+
     fn load_name(&mut self, name: &str, span: Span) {
         if let Some(slot) = self.resolve_local(name) {
             self.emit(OpCode::GetLocal, span.clone());
             self.emit_byte(slot, span);
+        } else if let Some(index) = self.resolve_upvalue(name) {
+            self.emit(OpCode::GetUpvalue, span.clone());
+            self.emit_byte(index, span);
         } else if let Some(index) = self.resolve_global(name) {
             self.emit(OpCode::GetGlobal, span.clone());
             self.emit_u16(index, span);
@@ -172,6 +278,9 @@ impl Compiler {
         if let Some(slot) = self.resolve_local(name) {
             self.emit(OpCode::SetLocal, span.clone());
             self.emit_byte(slot, span);
+        } else if let Some(index) = self.resolve_upvalue(name) {
+            self.emit(OpCode::SetUpvalue, span.clone());
+            self.emit_byte(index, span);
         } else if let Some(index) = self.resolve_global(name) {
             self.emit(OpCode::SetGlobal, span.clone());
             self.emit_u16(index, span);
@@ -197,20 +306,12 @@ impl Compiler {
         match &stmt.kind {
             StmtKind::Let { name, value, .. } => {
                 self.expression(value);
-                if self.scope_depth == 0 {
-                    if let Some(index) = self.resolve_global(name) {
-                        self.emit(OpCode::SetGlobal, stmt.span.clone());
-                        self.emit_u16(index, stmt.span.clone());
-                        self.emit(OpCode::Pop, stmt.span.clone());
-                    } else {
-                        self.diagnostics.push(
-                            Diagnostic::error(format!("hindi kilala ang pangalan na `{name}`"))
-                                .with_label(stmt.span.clone(), "hindi ito nahanap"),
-                        );
-                    }
-                } else {
-                    self.declare_local(name);
-                }
+                self.bind(name, stmt.span.clone());
+            }
+            StmtKind::Function(function) => {
+                let (compiled, upvalues) = self.compile_function(function);
+                self.emit_closure(compiled, &upvalues, stmt.span.clone());
+                self.bind(&function.name, stmt.span.clone());
             }
             StmtKind::Expr(expr) => {
                 self.expression(expr);
@@ -255,18 +356,18 @@ impl Compiler {
                 }
             }
             StmtKind::While { condition, body } => {
-                let loop_start = self.chunk.len();
+                let loop_start = self.current().chunk.len();
                 self.expression(condition);
                 let exit_jump = self.emit_jump(OpCode::JumpIfFalse, condition.span.clone());
 
-                self.loops.push(LoopContext {
+                self.current_mut().loops.push(LoopContext {
                     continue_target: loop_start,
                     breaks: Vec::new(),
                 });
                 self.begin_scope();
                 self.block(body);
                 self.end_scope(body.span.clone());
-                let context = self.loops.pop().expect("loop context");
+                let context = self.current_mut().loops.pop().expect("loop context");
 
                 self.emit_loop(loop_start, stmt.span.clone());
                 self.patch_jump(exit_jump);
@@ -275,7 +376,7 @@ impl Compiler {
                 }
             }
             StmtKind::Break => {
-                if self.loops.is_empty() {
+                if self.current().loops.is_empty() {
                     self.diagnostics.push(
                         Diagnostic::error("ang `biyakin` ay dapat nasa loob ng loop")
                             .with_label(stmt.span.clone(), "wala itong malalabasan"),
@@ -283,14 +384,20 @@ impl Compiler {
                     return;
                 }
                 let jump = self.emit_jump(OpCode::Jump, stmt.span.clone());
-                self.loops
+                self.current_mut()
+                    .loops
                     .last_mut()
-                    .expect("loop context")
+                    .expect("loop")
                     .breaks
                     .push(jump);
             }
             StmtKind::Continue => {
-                let Some(target) = self.loops.last().map(|context| context.continue_target) else {
+                let Some(target) = self
+                    .current()
+                    .loops
+                    .last()
+                    .map(|loop_| loop_.continue_target)
+                else {
                     self.diagnostics.push(
                         Diagnostic::error("ang `ituloy` ay dapat nasa loob ng loop")
                             .with_label(stmt.span.clone(), "wala itong babalikan"),
@@ -306,22 +413,6 @@ impl Compiler {
                 }
                 self.emit(OpCode::Return, stmt.span.clone());
             }
-            StmtKind::Function(function) => {
-                let compiled = self.compile_function(function);
-                let index = self.chunk.add_constant(Value::Function(compiled));
-                self.emit(OpCode::Constant, stmt.span.clone());
-                self.emit_u16(index, stmt.span.clone());
-
-                if self.scope_depth == 0 {
-                    if let Some(global) = self.resolve_global(&function.name) {
-                        self.emit(OpCode::SetGlobal, stmt.span.clone());
-                        self.emit_u16(global, stmt.span.clone());
-                        self.emit(OpCode::Pop, stmt.span.clone());
-                    }
-                } else {
-                    self.declare_local(&function.name);
-                }
-            }
             StmtKind::Class { .. } => {
                 self.unsupported(stmt.span.clone(), "ang `klase`");
             }
@@ -334,48 +425,49 @@ impl Compiler {
         }
     }
 
+    /// Store the value on top of the stack as a global (at top level) or as a
+    /// new local.
+    fn bind(&mut self, name: &str, span: Span) {
+        if self.scope_depth() == 0 {
+            if let Some(index) = self.resolve_global(name) {
+                self.emit(OpCode::SetGlobal, span.clone());
+                self.emit_u16(index, span.clone());
+                self.emit(OpCode::Pop, span);
+            }
+        } else {
+            self.declare_local(name);
+        }
+    }
+
     fn block(&mut self, block: &Block) {
         for stmt in &block.statements {
             self.statement(stmt);
         }
     }
 
-    /// Compile a function body into its own chunk.
-    fn compile_function(&mut self, function: &AstFunction) -> Rc<VmFunction> {
-        let mut compiler = self.nested();
+    /// Compile a named function body into its own chunk.
+    fn compile_function(&mut self, function: &AstFunction) -> (Rc<VmFunction>, Vec<UpvalueSource>) {
+        self.functions.push(FunctionContext::new(false));
 
-        // Slot 0 is the callee itself.
-        compiler.locals.push(Local {
-            name: String::new(),
-            depth: 0,
-        });
         for param in &function.params {
-            compiler.declare_local(&param.name);
+            self.declare_local(&param.name);
         }
+        self.begin_scope();
+        self.block(&function.body);
+        self.end_scope(function.body.span.clone());
+        self.emit(OpCode::Null, function.span.clone());
+        self.emit(OpCode::Return, function.span.clone());
 
-        compiler.begin_scope();
-        compiler.block(&function.body);
-        compiler.end_scope(function.body.span.clone());
-        compiler.emit(OpCode::Null, function.span.clone());
-        compiler.emit(OpCode::Return, function.span.clone());
-
-        self.diagnostics.append(&mut compiler.diagnostics);
-        Rc::new(VmFunction::new(
-            function.name.clone(),
-            function.params.len(),
-            compiler.chunk,
-        ))
-    }
-
-    fn nested(&self) -> Self {
-        Self {
-            chunk: Chunk::default(),
-            globals: self.globals.clone(),
-            locals: Vec::new(),
-            scope_depth: 0,
-            loops: Vec::new(),
-            diagnostics: Vec::new(),
-        }
+        let context = self.functions.pop().expect("function context");
+        (
+            Rc::new(VmFunction::new(
+                function.name.clone(),
+                function.params.len(),
+                context.upvalues.len(),
+                context.chunk,
+            )),
+            context.upvalues,
+        )
     }
 
     // ---- expressions ----
@@ -384,9 +476,7 @@ impl Compiler {
         match &expr.kind {
             ExprKind::Int(value) => self.emit_constant(Value::Int(*value), expr.span.clone()),
             ExprKind::Float(value) => self.emit_constant(Value::Float(*value), expr.span.clone()),
-            ExprKind::Str(value) => {
-                self.emit_constant(Value::str(value), expr.span.clone());
-            }
+            ExprKind::Str(value) => self.emit_constant(Value::str(value), expr.span.clone()),
             ExprKind::Bool(true) => self.emit(OpCode::True, expr.span.clone()),
             ExprKind::Bool(false) => self.emit(OpCode::False, expr.span.clone()),
             ExprKind::Identifier(name) => self.load_name(name, expr.span.clone()),
@@ -423,18 +513,46 @@ impl Compiler {
             }
             ExprKind::Field { object, name } => {
                 self.expression(object);
-                let index = self.chunk.add_constant(Value::str(name));
+                let index = self.current_mut().chunk.add_constant(Value::str(name));
                 self.emit(OpCode::GetField, expr.span.clone());
                 self.emit_u16(index, expr.span.clone());
             }
+            ExprKind::Lambda { params, body } => {
+                self.compile_lambda(params, body, expr.span.clone());
+            }
             ExprKind::Index { .. } => self.unsupported(expr.span.clone(), "ang index access"),
             ExprKind::Range { .. } => self.unsupported(expr.span.clone(), "ang range"),
-            ExprKind::Lambda { .. } => self.unsupported(expr.span.clone(), "ang lambda"),
             ExprKind::List(_) => self.unsupported(expr.span.clone(), "ang lista"),
             ExprKind::ListInit { .. } => {
                 self.unsupported(expr.span.clone(), "ang list initialization")
             }
         }
+    }
+
+    fn emit_constant(&mut self, value: Value, span: Span) {
+        let index = self.current_mut().chunk.add_constant(value);
+        self.emit(OpCode::Constant, span.clone());
+        self.emit_u16(index, span);
+    }
+
+    /// Compile an anonymous function. Its body is an expression.
+    fn compile_lambda(&mut self, params: &[Param], body: &Expr, span: Span) {
+        self.functions.push(FunctionContext::new(false));
+
+        for param in params {
+            self.declare_local(&param.name);
+        }
+        self.expression(body);
+        self.emit(OpCode::Return, span.clone());
+
+        let context = self.functions.pop().expect("function context");
+        let function = Rc::new(VmFunction::new(
+            "<lambda>",
+            params.len(),
+            context.upvalues.len(),
+            context.chunk,
+        ));
+        self.emit_closure(function, &context.upvalues, span);
     }
 
     fn binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr, span: Span) {

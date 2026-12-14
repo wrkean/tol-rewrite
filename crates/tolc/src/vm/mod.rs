@@ -5,11 +5,11 @@ pub mod function;
 pub mod opcode;
 pub mod value;
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use crate::diagnostics::Span;
 use chunk::Chunk;
-use function::Function;
+use function::{Closure, Function, Upvalue};
 use opcode::OpCode;
 use value::Value;
 
@@ -42,7 +42,7 @@ pub struct VmResult {
 }
 
 struct Frame {
-    function: Rc<Function>,
+    closure: Rc<Closure>,
     ip: usize,
     base: usize,
 }
@@ -52,6 +52,7 @@ pub struct Vm {
     stack: Vec<Value>,
     globals: Vec<Value>,
     frames: Vec<Frame>,
+    open_upvalues: Vec<(usize, Rc<RefCell<Upvalue>>)>,
 }
 
 impl Vm {
@@ -60,22 +61,26 @@ impl Vm {
             stack: Vec::new(),
             globals,
             frames: Vec::new(),
+            open_upvalues: Vec::new(),
         }
     }
 
     /// Run a chunk to completion.
     pub fn run(mut self, chunk: Chunk) -> Result<VmResult, RuntimeError> {
-        let script = Rc::new(Function::new("script", 0, chunk));
+        let script = Rc::new(Closure::new(
+            Rc::new(Function::new("script", 0, 0, chunk)),
+            Vec::new(),
+        ));
         self.frames.push(Frame {
-            function: script,
+            closure: script,
             ip: 0,
             base: 0,
         });
         let mut ip = 0usize;
 
         loop {
-            let function = self.frames.last().expect("frame").function.clone();
-            let chunk = &function.chunk;
+            let closure = self.frames.last().expect("frame").closure.clone();
+            let chunk = &closure.function.chunk;
             let offset = ip;
             let span = || chunk.span_at(offset);
             let Some(byte) = chunk.code().get(ip).copied() else {
@@ -99,6 +104,11 @@ impl Vm {
                 OpCode::Pop => {
                     self.pop(&span())?;
                 }
+                OpCode::CloseUpvalue => {
+                    if let Some(last) = self.stack.len().checked_sub(1) {
+                        self.close_upvalues(last);
+                    }
+                }
 
                 OpCode::GetLocal => {
                     let slot = read_byte(chunk, &mut ip) as usize;
@@ -119,6 +129,34 @@ impl Vm {
                         ));
                     };
                     *target = value;
+                }
+                OpCode::GetUpvalue => {
+                    let slot = read_byte(chunk, &mut ip) as usize;
+                    let upvalue = self
+                        .frames
+                        .last()
+                        .expect("frame")
+                        .closure
+                        .upvalues
+                        .get(slot)
+                        .cloned()
+                        .ok_or_else(|| runtime_error(span(), "wala ang upvalue"))?;
+                    let value = upvalue.borrow().read(&self.stack);
+                    self.push(value);
+                }
+                OpCode::SetUpvalue => {
+                    let slot = read_byte(chunk, &mut ip) as usize;
+                    let upvalue = self
+                        .frames
+                        .last()
+                        .expect("frame")
+                        .closure
+                        .upvalues
+                        .get(slot)
+                        .cloned()
+                        .ok_or_else(|| runtime_error(span(), "wala ang upvalue"))?;
+                    let value = self.peek(&span())?.clone();
+                    upvalue.borrow_mut().write(&mut self.stack, value);
                 }
                 OpCode::GetGlobal => {
                     let index = read_u16(chunk, &mut ip) as usize;
@@ -257,7 +295,8 @@ impl Vm {
                                 .map_err(|message| runtime_error(span(), message))?;
                             self.push(result);
                         }
-                        Value::Function(function) => {
+                        Value::Closure(closure) => {
+                            let function = &closure.function;
                             if argc != function.arity {
                                 return Err(runtime_error(
                                     span(),
@@ -272,7 +311,7 @@ impl Vm {
                             }
                             self.frames.last_mut().expect("frame").ip = ip;
                             self.frames.push(Frame {
-                                function,
+                                closure,
                                 ip: 0,
                                 base: callee_index,
                             });
@@ -286,9 +325,40 @@ impl Vm {
                         }
                     }
                 }
+                OpCode::Closure => {
+                    let index = read_u16(chunk, &mut ip);
+                    let function = match chunk.constant(index) {
+                        Some(Value::Function(function)) => function.clone(),
+                        _ => {
+                            return Err(runtime_error(span(), "mali ang constant ng closure"));
+                        }
+                    };
+
+                    let mut upvalues = Vec::with_capacity(function.upvalue_count);
+                    for _ in 0..function.upvalue_count {
+                        let is_local = read_byte(chunk, &mut ip);
+                        let index = read_byte(chunk, &mut ip) as usize;
+                        let upvalue = if is_local == 1 {
+                            self.capture_upvalue(self.frame_base() + index)
+                        } else {
+                            self.frames
+                                .last()
+                                .expect("frame")
+                                .closure
+                                .upvalues
+                                .get(index)
+                                .cloned()
+                                .ok_or_else(|| runtime_error(span(), "wala ang upvalue"))?
+                        };
+                        upvalues.push(upvalue);
+                    }
+
+                    self.push(Value::Closure(Rc::new(Closure::new(function, upvalues))));
+                }
                 OpCode::Return => {
                     let value = self.pop(&span())?;
                     let frame = self.frames.pop().expect("frame");
+                    self.close_upvalues(frame.base);
                     self.stack.truncate(frame.base);
                     self.push(value);
 
@@ -313,6 +383,33 @@ impl Vm {
 
     fn frame_base(&self) -> usize {
         self.frames.last().map_or(0, |frame| frame.base)
+    }
+
+    fn capture_upvalue(&mut self, stack_index: usize) -> Rc<RefCell<Upvalue>> {
+        if let Some((_, upvalue)) = self
+            .open_upvalues
+            .iter()
+            .find(|(index, _)| *index == stack_index)
+        {
+            return upvalue.clone();
+        }
+
+        let upvalue = Rc::new(RefCell::new(Upvalue::new(stack_index)));
+        self.open_upvalues.push((stack_index, upvalue.clone()));
+        upvalue
+    }
+
+    /// Close every open upvalue that points at or above `from`.
+    fn close_upvalues(&mut self, from: usize) {
+        let stack = &self.stack;
+        self.open_upvalues.retain(|(index, upvalue)| {
+            if *index >= from {
+                upvalue.borrow_mut().close(stack);
+                false
+            } else {
+                true
+            }
+        });
     }
 
     fn pop(&mut self, span: &Span) -> Result<Value, RuntimeError> {
