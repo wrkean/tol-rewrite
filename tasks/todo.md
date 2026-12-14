@@ -56,7 +56,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 4: AST and parser**
+- [x] **Task 4: AST and parser**
 
   **Description:** Define the AST and a recursive-descent parser for expressions, statements, and declarations.
 
