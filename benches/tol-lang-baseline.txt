@@ -1,0 +1,7 @@
+# Best of 3 wall-clock runs, in milliseconds
+fib old 67ms
+fib new 51ms
+list old 175ms
+list new 118ms
+loop old 1050ms
+loop new 868ms

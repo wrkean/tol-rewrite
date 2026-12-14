@@ -1,0 +1,6 @@
+ang xs = []
+ang i = 0
+habang i < 1000000:
+    xs.dagdag(i)
+    i += 1
+ang n = xs.haba()

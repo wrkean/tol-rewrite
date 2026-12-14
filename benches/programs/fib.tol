@@ -1,0 +1,6 @@
+paraan fib(n):
+    kung n < 2:
+        ibalik n
+    ibalik fib(n - 1) + fib(n - 2)
+
+ang resulta = fib(27)

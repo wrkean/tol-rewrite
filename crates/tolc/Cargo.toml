@@ -13,3 +13,7 @@ criterion = "0.8.2"
 [[bench]]
 name = "value"
 harness = false
+
+[[bench]]
+name = "language"
+harness = false
