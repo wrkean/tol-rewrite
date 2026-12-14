@@ -53,6 +53,7 @@ struct Frame {
     closure: Rc<Closure>,
     ip: usize,
     base: usize,
+    module_id: usize,
 }
 
 /// A compiled module and its global storage.
@@ -60,7 +61,6 @@ pub struct ModuleRuntime {
     pub name: String,
     pub function: Rc<Function>,
     pub global_names: Vec<String>,
-    pub globals: Vec<Value>,
 }
 
 /// A stack-based virtual machine.
@@ -69,16 +69,29 @@ pub struct Vm {
     frames: Vec<Frame>,
     open_upvalues: Vec<(usize, Rc<RefCell<Upvalue>>)>,
     modules: Vec<ModuleRuntime>,
+    /// All module globals flattened into one vector.
+    globals: Vec<Value>,
+    /// Where each module's globals start in `globals`.
+    global_bases: Vec<usize>,
     loaded: HashMap<usize, Value>,
 }
 
 impl Vm {
-    pub fn new(modules: Vec<ModuleRuntime>) -> Self {
+    pub fn new(modules: Vec<ModuleRuntime>, globals: Vec<Value>) -> Self {
+        let mut global_bases = Vec::with_capacity(modules.len());
+        let mut base = 0;
+        for module in &modules {
+            global_bases.push(base);
+            base += module.global_names.len();
+        }
+
         Self {
-            stack: Vec::new(),
-            frames: Vec::new(),
+            stack: Vec::with_capacity(256),
+            frames: Vec::with_capacity(16),
             open_upvalues: Vec::new(),
             modules,
+            globals,
+            global_bases,
             loaded: HashMap::new(),
         }
     }
@@ -93,23 +106,38 @@ impl Vm {
             closure,
             ip: 0,
             base: 0,
+            module_id: entry,
         });
 
         let value = self.run_until(0)?.unwrap_or(Value::Null);
+        let base = self.global_bases[entry];
+        let len = self.modules[entry].global_names.len();
         Ok(VmResult {
             value,
             stack: self.stack,
-            globals: self.modules[entry].globals.clone(),
+            globals: self.globals[base..base + len].to_vec(),
         })
     }
 
     /// Run until the frame stack shrinks back to `stop_depth`.
     fn run_until(&mut self, stop_depth: usize) -> Result<Option<Value>, RuntimeError> {
         let mut ip = self.frames.last().map_or(0, |frame| frame.ip);
+        let mut chunk = self
+            .frames
+            .last()
+            .expect("frame")
+            .closure
+            .function
+            .chunk
+            .clone();
+        let mut base = self.frames.last().map_or(0, |frame| frame.base);
+        let mut global_base = self
+            .global_bases
+            .get(self.frames.last().map_or(0, |frame| frame.module_id))
+            .copied()
+            .unwrap_or(0);
 
         loop {
-            let closure = self.frames.last().expect("frame").closure.clone();
-            let chunk = &closure.function.chunk;
             let offset = ip;
             let span = || chunk.span_at(offset);
             let Some(byte) = chunk.code().get(ip).copied() else {
@@ -121,7 +149,7 @@ impl Vm {
 
             match op {
                 OpCode::Constant => {
-                    let index = read_u16(chunk, &mut ip);
+                    let index = read_u16(&chunk, &mut ip);
                     let value = chunk.constant(index).cloned().ok_or_else(|| {
                         runtime_error(span(), format!("wala ang constant na {index}"))
                     })?;
@@ -131,7 +159,7 @@ impl Vm {
                 OpCode::True => self.push(Value::Bool(true)),
                 OpCode::False => self.push(Value::Bool(false)),
                 OpCode::Pop => {
-                    self.pop(&span())?;
+                    self.pop_at(&chunk, offset)?;
                 }
                 OpCode::CloseUpvalue => {
                     if let Some(last) = self.stack.len().checked_sub(1) {
@@ -140,17 +168,17 @@ impl Vm {
                 }
 
                 OpCode::GetLocal => {
-                    let slot = read_byte(chunk, &mut ip) as usize;
-                    let index = self.frame_base() + slot;
+                    let slot = read_byte(&chunk, &mut ip) as usize;
+                    let index = base + slot;
                     let value = self.stack.get(index).cloned().ok_or_else(|| {
                         runtime_error(span(), format!("wala ang local na slot {slot}"))
                     })?;
                     self.push(value);
                 }
                 OpCode::SetLocal => {
-                    let slot = read_byte(chunk, &mut ip) as usize;
-                    let value = self.peek(&span())?.clone();
-                    let index = self.frame_base() + slot;
+                    let slot = read_byte(&chunk, &mut ip) as usize;
+                    let value = self.peek_at(&chunk, offset)?.clone();
+                    let index = base + slot;
                     let Some(target) = self.stack.get_mut(index) else {
                         return Err(runtime_error(
                             span(),
@@ -160,7 +188,7 @@ impl Vm {
                     *target = value;
                 }
                 OpCode::GetUpvalue => {
-                    let slot = read_byte(chunk, &mut ip) as usize;
+                    let slot = read_byte(&chunk, &mut ip) as usize;
                     let upvalue = self
                         .frames
                         .last()
@@ -174,7 +202,7 @@ impl Vm {
                     self.push(value);
                 }
                 OpCode::SetUpvalue => {
-                    let slot = read_byte(chunk, &mut ip) as usize;
+                    let slot = read_byte(&chunk, &mut ip) as usize;
                     let upvalue = self
                         .frames
                         .last()
@@ -184,26 +212,24 @@ impl Vm {
                         .get(slot)
                         .cloned()
                         .ok_or_else(|| runtime_error(span(), "wala ang upvalue"))?;
-                    let value = self.peek(&span())?.clone();
+                    let value = self.peek_at(&chunk, offset)?.clone();
                     upvalue.borrow_mut().write(&mut self.stack, value);
                 }
                 OpCode::GetGlobal => {
-                    let index = read_u16(chunk, &mut ip) as usize;
-                    let module = self.current_module();
-                    let value = self.modules[module]
-                        .globals
-                        .get(index)
-                        .cloned()
-                        .ok_or_else(|| {
-                            runtime_error(span(), format!("wala ang global na slot {index}"))
-                        })?;
+                    let index = read_u16(&chunk, &mut ip) as usize;
+                    let value =
+                        self.globals
+                            .get(global_base + index)
+                            .cloned()
+                            .ok_or_else(|| {
+                                runtime_error(span(), format!("wala ang global na slot {index}"))
+                            })?;
                     self.push(value);
                 }
                 OpCode::SetGlobal => {
-                    let index = read_u16(chunk, &mut ip) as usize;
-                    let value = self.peek(&span())?.clone();
-                    let module = self.current_module();
-                    let Some(target) = self.modules[module].globals.get_mut(index) else {
+                    let index = read_u16(&chunk, &mut ip) as usize;
+                    let value = self.peek_at(&chunk, offset)?.clone();
+                    let Some(target) = self.globals.get_mut(global_base + index) else {
                         return Err(runtime_error(
                             span(),
                             format!("wala ang global na slot {index}"),
@@ -212,18 +238,18 @@ impl Vm {
                     *target = value;
                 }
                 OpCode::Import => {
-                    let id = read_u16(chunk, &mut ip) as usize;
+                    let id = read_u16(&chunk, &mut ip) as usize;
                     let value = self.import_module(id, &span())?;
                     self.push(value);
                 }
 
                 OpCode::GetField => {
-                    let index = read_u16(chunk, &mut ip);
+                    let index = read_u16(&chunk, &mut ip);
                     let name = match chunk.constant(index) {
                         Some(Value::Str(name)) => name.to_string(),
                         _ => return Err(runtime_error(span(), "mali ang pangalan ng field")),
                     };
-                    let object = self.pop(&span())?;
+                    let object = self.pop_at(&chunk, offset)?;
                     let field = match &object {
                         Value::Module(module) => module.get(&name).cloned(),
                         Value::Instance(instance) => instance.borrow().get(&name).cloned(),
@@ -238,13 +264,13 @@ impl Vm {
                     self.push(field);
                 }
                 OpCode::SetField => {
-                    let index = read_u16(chunk, &mut ip);
+                    let index = read_u16(&chunk, &mut ip);
                     let name = match chunk.constant(index) {
                         Some(Value::Str(name)) => name.to_string(),
                         _ => return Err(runtime_error(span(), "mali ang pangalan ng field")),
                     };
-                    let value = self.pop(&span())?;
-                    let object = self.pop(&span())?;
+                    let value = self.pop_at(&chunk, offset)?;
+                    let object = self.pop_at(&chunk, offset)?;
                     match &object {
                         Value::Instance(instance) => {
                             instance.borrow_mut().set(name, value.clone());
@@ -259,15 +285,15 @@ impl Vm {
                     self.push(value);
                 }
                 OpCode::Class => {
-                    let name_index = read_u16(chunk, &mut ip);
+                    let name_index = read_u16(&chunk, &mut ip);
                     let class_name = match chunk.constant(name_index) {
                         Some(Value::Str(name)) => name.to_string(),
                         _ => return Err(runtime_error(span(), "mali ang pangalan ng klase")),
                     };
-                    let count = read_byte(chunk, &mut ip) as usize;
+                    let count = read_byte(&chunk, &mut ip) as usize;
                     let mut names = Vec::with_capacity(count);
                     for _ in 0..count {
-                        let index = read_u16(chunk, &mut ip);
+                        let index = read_u16(&chunk, &mut ip);
                         match chunk.constant(index) {
                             Some(Value::Str(name)) => names.push(name.to_string()),
                             _ => {
@@ -278,14 +304,14 @@ impl Vm {
 
                     let mut methods = HashMap::with_capacity(count);
                     for name in names.into_iter().rev() {
-                        let method = self.pop(&span())?;
+                        let method = self.pop_at(&chunk, offset)?;
                         methods.insert(name, method);
                     }
                     self.push(Value::Class(Rc::new(Class::new(class_name, methods))));
                 }
 
                 OpCode::BuildList => {
-                    let count = read_u16(chunk, &mut ip) as usize;
+                    let count = read_u16(&chunk, &mut ip) as usize;
                     let start = self
                         .stack
                         .len()
@@ -295,8 +321,8 @@ impl Vm {
                     self.push(Value::List(Rc::new(RefCell::new(List::new(items)))));
                 }
                 OpCode::ListInit => {
-                    let size = self.pop(&span())?;
-                    let value = self.pop(&span())?;
+                    let size = self.pop_at(&chunk, offset)?;
+                    let value = self.pop_at(&chunk, offset)?;
                     let Value::Int(size) = size else {
                         return Err(runtime_error(
                             span(),
@@ -310,8 +336,8 @@ impl Vm {
                     self.push(Value::List(Rc::new(RefCell::new(List::new(items)))));
                 }
                 OpCode::IndexGet => {
-                    let index = self.pop(&span())?;
-                    let object = self.pop(&span())?;
+                    let index = self.pop_at(&chunk, offset)?;
+                    let object = self.pop_at(&chunk, offset)?;
                     let value = match (&object, &index) {
                         (Value::List(list), Value::Int(index)) => {
                             let position = usize::try_from(*index)
@@ -335,9 +361,9 @@ impl Vm {
                     self.push(value);
                 }
                 OpCode::IndexSet => {
-                    let value = self.pop(&span())?;
-                    let index = self.pop(&span())?;
-                    let object = self.pop(&span())?;
+                    let value = self.pop_at(&chunk, offset)?;
+                    let index = self.pop_at(&chunk, offset)?;
+                    let object = self.pop_at(&chunk, offset)?;
                     match (&object, &index) {
                         (Value::List(list), Value::Int(index)) => {
                             let position = usize::try_from(*index)
@@ -364,8 +390,8 @@ impl Vm {
                     self.push(value);
                 }
                 OpCode::Invoke => {
-                    let name_index = read_u16(chunk, &mut ip);
-                    let argc = read_byte(chunk, &mut ip) as usize;
+                    let name_index = read_u16(&chunk, &mut ip);
+                    let argc = read_byte(&chunk, &mut ip) as usize;
                     let name = match chunk.constant(name_index) {
                         Some(Value::Str(name)) => name.to_string(),
                         _ => return Err(runtime_error(span(), "mali ang pangalan ng method")),
@@ -382,16 +408,16 @@ impl Vm {
                     self.push(result);
                 }
                 OpCode::MakeRange => {
-                    let inclusive = read_byte(chunk, &mut ip) == 1;
-                    let end = self.pop(&span())?;
-                    let start = self.pop(&span())?;
+                    let inclusive = read_byte(&chunk, &mut ip) == 1;
+                    let end = self.pop_at(&chunk, offset)?;
+                    let start = self.pop_at(&chunk, offset)?;
                     let (Value::Int(start), Value::Int(end)) = (start, end) else {
                         return Err(runtime_error(span(), "inaasahan ang mga numero sa range"));
                     };
                     self.push(Value::Range(Rc::new(Range::new(start, end, inclusive))));
                 }
                 OpCode::IterInit => {
-                    let value = self.pop(&span())?;
+                    let value = self.pop_at(&chunk, offset)?;
                     let iterator = match value {
                         Value::Iterator(iterator) => iterator,
                         Value::List(list) => {
@@ -410,8 +436,8 @@ impl Vm {
                     self.push(Value::Iterator(iterator));
                 }
                 OpCode::IterNext => {
-                    let target = read_u16(chunk, &mut ip) as usize;
-                    let iterator = match self.peek(&span())? {
+                    let target = read_u16(&chunk, &mut ip) as usize;
+                    let iterator = match self.peek_at(&chunk, offset)? {
                         Value::Iterator(iterator) => iterator.clone(),
                         other => {
                             return Err(runtime_error(
@@ -427,8 +453,8 @@ impl Vm {
                 }
 
                 OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::Div | OpCode::Mod => {
-                    let right = self.pop(&span())?;
-                    let left = self.pop(&span())?;
+                    let right = self.pop_at(&chunk, offset)?;
+                    let left = self.pop_at(&chunk, offset)?;
                     let result = match op {
                         OpCode::Add => left.plus(right),
                         OpCode::Sub => left.minus(right),
@@ -440,7 +466,7 @@ impl Vm {
                     self.push(result.map_err(|error| runtime_error(span(), error.message))?);
                 }
                 OpCode::Neg => {
-                    let value = self.pop(&span())?;
+                    let value = self.pop_at(&chunk, offset)?;
                     self.push(
                         value
                             .negate()
@@ -448,7 +474,7 @@ impl Vm {
                     );
                 }
                 OpCode::Not => {
-                    let value = self.pop(&span())?;
+                    let value = self.pop_at(&chunk, offset)?;
                     self.push(
                         value
                             .logical_not()
@@ -457,18 +483,18 @@ impl Vm {
                 }
 
                 OpCode::Equal => {
-                    let right = self.pop(&span())?;
-                    let left = self.pop(&span())?;
+                    let right = self.pop_at(&chunk, offset)?;
+                    let left = self.pop_at(&chunk, offset)?;
                     self.push(Value::Bool(left.equals(&right)));
                 }
                 OpCode::NotEqual => {
-                    let right = self.pop(&span())?;
-                    let left = self.pop(&span())?;
+                    let right = self.pop_at(&chunk, offset)?;
+                    let left = self.pop_at(&chunk, offset)?;
                     self.push(Value::Bool(!left.equals(&right)));
                 }
                 OpCode::Greater | OpCode::GreaterEqual | OpCode::Less | OpCode::LessEqual => {
-                    let right = self.pop(&span())?;
-                    let left = self.pop(&span())?;
+                    let right = self.pop_at(&chunk, offset)?;
+                    let left = self.pop_at(&chunk, offset)?;
                     let ordering = left
                         .compare(&right)
                         .map_err(|error| runtime_error(span(), error.message))?;
@@ -483,11 +509,11 @@ impl Vm {
                 }
 
                 OpCode::Jump => {
-                    ip = read_u16(chunk, &mut ip) as usize;
+                    ip = read_u16(&chunk, &mut ip) as usize;
                 }
                 OpCode::JumpIfFalse => {
-                    let target = read_u16(chunk, &mut ip) as usize;
-                    let value = self.pop(&span())?;
+                    let target = read_u16(&chunk, &mut ip) as usize;
+                    let value = self.pop_at(&chunk, offset)?;
                     let condition = value
                         .as_bool()
                         .map_err(|error| runtime_error(span(), error.message))?;
@@ -496,8 +522,8 @@ impl Vm {
                     }
                 }
                 OpCode::JumpIfTrue => {
-                    let target = read_u16(chunk, &mut ip) as usize;
-                    let value = self.pop(&span())?;
+                    let target = read_u16(&chunk, &mut ip) as usize;
+                    let value = self.pop_at(&chunk, offset)?;
                     let condition = value
                         .as_bool()
                         .map_err(|error| runtime_error(span(), error.message))?;
@@ -507,17 +533,17 @@ impl Vm {
                 }
 
                 OpCode::Call => {
-                    let argc = read_byte(chunk, &mut ip) as usize;
+                    let argc = read_byte(&chunk, &mut ip) as usize;
                     let callee_index = self
                         .stack
                         .len()
                         .checked_sub(argc + 1)
                         .ok_or_else(|| runtime_error(span(), "kulang ang laman ng stack"))?;
                     let callee = self.stack[callee_index].clone();
-                    let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
 
                     match callee {
                         Value::NativeFunction(function) => {
+                            let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
                             self.stack.truncate(callee_index);
                             let result = function
                                 .call(&args)
@@ -525,6 +551,7 @@ impl Vm {
                             self.push(result);
                         }
                         Value::Class(class) => {
+                            let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
                             self.stack.truncate(callee_index);
                             let instance = Value::Instance(Rc::new(RefCell::new(Instance::new(
                                 class.clone(),
@@ -563,12 +590,18 @@ impl Vm {
                                 return Err(runtime_error(span(), "sobrang lalim ng tawag"));
                             }
                             self.frames.last_mut().expect("frame").ip = ip;
+                            let next_chunk = closure.function.chunk.clone();
+                            let next_module = closure.function.module_id;
                             self.frames.push(Frame {
                                 closure,
                                 ip: 0,
                                 base: callee_index,
+                                module_id: next_module,
                             });
                             ip = 0;
+                            chunk = next_chunk;
+                            base = callee_index;
+                            global_base = self.global_bases.get(next_module).copied().unwrap_or(0);
                         }
                         other => {
                             return Err(runtime_error(
@@ -579,7 +612,7 @@ impl Vm {
                     }
                 }
                 OpCode::Closure => {
-                    let index = read_u16(chunk, &mut ip);
+                    let index = read_u16(&chunk, &mut ip);
                     let function = match chunk.constant(index) {
                         Some(Value::Function(function)) => function.clone(),
                         _ => {
@@ -589,8 +622,8 @@ impl Vm {
 
                     let mut upvalues = Vec::with_capacity(function.upvalue_count);
                     for _ in 0..function.upvalue_count {
-                        let is_local = read_byte(chunk, &mut ip);
-                        let index = read_byte(chunk, &mut ip) as usize;
+                        let is_local = read_byte(&chunk, &mut ip);
+                        let index = read_byte(&chunk, &mut ip) as usize;
                         let upvalue = if is_local == 1 {
                             self.capture_upvalue(self.frame_base() + index)
                         } else {
@@ -609,7 +642,7 @@ impl Vm {
                     self.push(Value::Closure(Rc::new(Closure::new(function, upvalues))));
                 }
                 OpCode::Return => {
-                    let value = self.pop(&span())?;
+                    let value = self.pop_at(&chunk, offset)?;
                     let frame = self.frames.pop().expect("frame");
                     self.close_upvalues(frame.base);
                     self.stack.truncate(frame.base);
@@ -618,24 +651,27 @@ impl Vm {
                     if self.frames.len() == stop_depth {
                         return Ok(Some(self.stack.pop().unwrap_or(Value::Null)));
                     }
-                    ip = self.frames.last().expect("frame").ip;
+                    let caller = self.frames.last().expect("frame");
+                    ip = caller.ip;
+                    chunk = caller.closure.function.chunk.clone();
+                    base = caller.base;
+                    global_base = self
+                        .global_bases
+                        .get(caller.module_id)
+                        .copied()
+                        .unwrap_or(0);
                 }
             }
         }
     }
 
+    #[inline(always)]
     fn push(&mut self, value: Value) {
         self.stack.push(value);
     }
 
     fn frame_base(&self) -> usize {
         self.frames.last().map_or(0, |frame| frame.base)
-    }
-
-    fn current_module(&self) -> usize {
-        self.frames
-            .last()
-            .map_or(0, |frame| frame.closure.function.module_id)
     }
 
     /// Run a module once and build the namespace object it exports.
@@ -656,17 +692,19 @@ impl Vm {
             closure,
             ip: 0,
             base,
+            module_id: id,
         });
         let depth = self.frames.len() - 1;
         self.run_until(depth)?;
 
+        let base = self.global_bases.get(id).copied().unwrap_or(0);
         let (name, entries) = {
             let module = &self.modules[id];
             let entries = module
                 .global_names
                 .iter()
                 .cloned()
-                .zip(module.globals.iter().cloned())
+                .zip(self.globals[base..].iter().cloned())
                 .collect::<Vec<_>>();
             (module.name.clone(), entries)
         };
@@ -945,10 +983,12 @@ impl Vm {
         self.stack.push(Value::Closure(closure.clone()));
         self.stack.extend(leading);
         self.stack.extend(args);
+        let module_id = closure.function.module_id;
         self.frames.push(Frame {
             closure,
             ip: 0,
             base,
+            module_id,
         });
 
         let depth = self.frames.len() - 1;
@@ -956,16 +996,18 @@ impl Vm {
         Ok(value.unwrap_or(Value::Null))
     }
 
-    fn pop(&mut self, span: &Span) -> Result<Value, RuntimeError> {
+    #[inline(always)]
+    fn pop_at(&mut self, chunk: &Chunk, offset: usize) -> Result<Value, RuntimeError> {
         self.stack
             .pop()
-            .ok_or_else(|| runtime_error(span.clone(), "kulang ang laman ng stack"))
+            .ok_or_else(|| runtime_error(chunk.span_at(offset), "kulang ang laman ng stack"))
     }
 
-    fn peek(&self, span: &Span) -> Result<&Value, RuntimeError> {
+    #[inline(always)]
+    fn peek_at(&self, chunk: &Chunk, offset: usize) -> Result<&Value, RuntimeError> {
         self.stack
             .last()
-            .ok_or_else(|| runtime_error(span.clone(), "kulang ang laman ng stack"))
+            .ok_or_else(|| runtime_error(chunk.span_at(offset), "kulang ang laman ng stack"))
     }
 }
 
@@ -976,12 +1018,14 @@ fn runtime_error(span: Span, message: impl Into<String>) -> RuntimeError {
     }
 }
 
+#[inline]
 fn read_byte(chunk: &Chunk, ip: &mut usize) -> u8 {
     let byte = chunk.code()[*ip];
     *ip += 1;
     byte
 }
 
+#[inline]
 fn read_u16(chunk: &Chunk, ip: &mut usize) -> u16 {
     let high = read_byte(chunk, ip) as u16;
     let low = read_byte(chunk, ip) as u16;
@@ -998,9 +1042,8 @@ mod tests {
             name: "test".into(),
             function,
             global_names: Vec::new(),
-            globals: Vec::new(),
         };
-        Vm::new(vec![module]).run(0)
+        Vm::new(vec![module], Vec::new()).run(0)
     }
 
     #[test]

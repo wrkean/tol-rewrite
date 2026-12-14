@@ -222,6 +222,7 @@ fn execute_modules(
     sources: Vec<SourceFile>,
 ) -> RunResult {
     let mut runtimes = Vec::new();
+    let mut all_globals = Vec::new();
     let mut diagnostics = Vec::new();
 
     for module in &modules {
@@ -259,8 +260,8 @@ fn execute_modules(
             name: module.name.clone(),
             function,
             global_names: globals.clone(),
-            globals: initial_globals(&globals),
         });
+        all_globals.extend(initial_globals(&globals));
     }
 
     if !diagnostics.is_empty() {
@@ -271,7 +272,7 @@ fn execute_modules(
         };
     }
 
-    match Vm::new(runtimes).run(entry) {
+    match Vm::new(runtimes, all_globals).run(entry) {
         Ok(execution) => RunResult {
             diagnostics: Vec::new(),
             execution: Some(execution),

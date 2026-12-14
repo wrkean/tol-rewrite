@@ -13,7 +13,7 @@ pub struct Function {
     pub upvalue_count: usize,
     /// The module whose globals this function reads and writes.
     pub module_id: usize,
-    pub chunk: Chunk,
+    pub chunk: Rc<Chunk>,
 }
 
 impl Function {
@@ -29,7 +29,7 @@ impl Function {
             arity,
             upvalue_count,
             module_id,
-            chunk,
+            chunk: Rc::new(chunk),
         }
     }
 }

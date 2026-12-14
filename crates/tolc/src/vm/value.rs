@@ -22,7 +22,7 @@ pub enum Value {
     Bool(bool),
     Int(i64),
     Float(f64),
-    Str(Rc<str>),
+    Str(Rc<Box<str>>),
     List(Rc<RefCell<List>>),
     Range(Rc<Range>),
     Iterator(Rc<RefCell<TolIterator>>),
@@ -37,7 +37,7 @@ pub enum Value {
 impl Value {
     /// Build a string value.
     pub fn str(value: impl AsRef<str>) -> Self {
-        Value::Str(Rc::from(value.as_ref()))
+        Value::Str(Rc::new(Box::from(value.as_ref())))
     }
 
     /// The Tagalog name of this value's type.
@@ -61,6 +61,7 @@ impl Value {
     }
 
     /// Interpret the value as a condition. Only `bool` is accepted.
+    #[inline]
     pub fn as_bool(&self) -> Result<bool, ValueError> {
         match self {
             Value::Bool(value) => Ok(*value),
@@ -70,6 +71,7 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn plus(self, right: Self) -> Result<Self, ValueError> {
         use Value::*;
         match (self, right) {
@@ -81,12 +83,13 @@ impl Value {
                 let mut out = String::with_capacity(a.len() + b.len());
                 out.push_str(&a);
                 out.push_str(&b);
-                Ok(Str(Rc::from(out)))
+                Ok(Str(Rc::new(out.into_boxed_str())))
             }
             (left, right) => Err(ValueError::binary("+", &left, &right)),
         }
     }
 
+    #[inline]
     pub fn minus(self, right: Self) -> Result<Self, ValueError> {
         use Value::*;
         match (self, right) {
@@ -98,6 +101,7 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn times(self, right: Self) -> Result<Self, ValueError> {
         use Value::*;
         match (self, right) {
@@ -109,6 +113,7 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn divide(self, right: Self) -> Result<Self, ValueError> {
         use Value::*;
         match (self, right) {
@@ -121,6 +126,7 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn modulo(self, right: Self) -> Result<Self, ValueError> {
         use Value::*;
         match (self, right) {
@@ -133,6 +139,7 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn negate(self) -> Result<Self, ValueError> {
         match self {
             Value::Int(value) => Ok(Value::Int(value.wrapping_neg())),
@@ -143,11 +150,13 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn logical_not(self) -> Result<Self, ValueError> {
         self.as_bool().map(|value| Value::Bool(!value))
     }
 
     /// Equality with numeric cross-type comparison (`1 == 1.0`).
+    #[inline]
     pub fn equals(&self, other: &Self) -> bool {
         match (self, other) {
             (Value::Int(a), Value::Float(b)) => *a as f64 == *b,
@@ -157,6 +166,7 @@ impl Value {
     }
 
     /// Ordering for numbers and strings.
+    #[inline]
     pub fn compare(&self, other: &Self) -> Result<Ordering, ValueError> {
         match (self, other) {
             (Value::Int(a), Value::Int(b)) => Ok(a.cmp(b)),
@@ -189,7 +199,7 @@ impl From<&str> for Value {
 
 impl From<String> for Value {
     fn from(value: String) -> Self {
-        Value::Str(Rc::from(value))
+        Value::Str(Rc::new(value.into_boxed_str()))
     }
 }
 
@@ -297,6 +307,15 @@ mod tests {
     fn conditions_require_bool() {
         assert!(Value::Bool(true).as_bool().unwrap());
         assert!(Value::Int(1).as_bool().is_err());
+    }
+
+    #[test]
+    fn value_is_compact() {
+        assert!(
+            std::mem::size_of::<Value>() <= 16,
+            "Value grew to {} bytes",
+            std::mem::size_of::<Value>()
+        );
     }
 
     #[test]
