@@ -184,7 +184,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 11: Lists, indexing, and native methods**
+- [x] **Task 11: Lists, indexing, and native methods**
 
   **Description:** List values, literals, indexing, and native methods (`haba`, `dagdag`, `iter`, ...).
 

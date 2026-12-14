@@ -496,6 +496,26 @@ impl Compiler {
                 self.assign(target, *op, value, expr.span.clone());
             }
             ExprKind::Call { callee, args } => {
+                if let ExprKind::Field { object, name } = &callee.kind {
+                    self.expression(object);
+                    for arg in args {
+                        self.expression(arg);
+                    }
+                    if let Ok(argc) = u8::try_from(args.len()) {
+                        let index = self.current_mut().chunk.add_constant(Value::str(name));
+                        self.emit(OpCode::Invoke, expr.span.clone());
+                        self.emit_u16(index, expr.span.clone());
+                        self.emit_byte(argc, expr.span.clone());
+                    } else {
+                        self.diagnostics
+                            .push(Diagnostic::error("sobra ang argumento").with_label(
+                                expr.span.clone(),
+                                "hindi kaya ang ganito karaming argumento",
+                            ));
+                    }
+                    return;
+                }
+
                 self.expression(callee);
                 for arg in args {
                     self.expression(arg);
@@ -520,12 +540,31 @@ impl Compiler {
             ExprKind::Lambda { params, body } => {
                 self.compile_lambda(params, body, expr.span.clone());
             }
-            ExprKind::Index { .. } => self.unsupported(expr.span.clone(), "ang index access"),
-            ExprKind::Range { .. } => self.unsupported(expr.span.clone(), "ang range"),
-            ExprKind::List(_) => self.unsupported(expr.span.clone(), "ang lista"),
-            ExprKind::ListInit { .. } => {
-                self.unsupported(expr.span.clone(), "ang list initialization")
+            ExprKind::Index { object, index } => {
+                self.expression(object);
+                self.expression(index);
+                self.emit(OpCode::IndexGet, expr.span.clone());
             }
+            ExprKind::List(elements) => {
+                for element in elements {
+                    self.expression(element);
+                }
+                if let Ok(count) = u16::try_from(elements.len()) {
+                    self.emit(OpCode::BuildList, expr.span.clone());
+                    self.emit_u16(count, expr.span.clone());
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error("sobrang haba ng lista")
+                            .with_label(expr.span.clone(), "hindi kaya ang ganito kahaba"),
+                    );
+                }
+            }
+            ExprKind::ListInit { value, size } => {
+                self.expression(value);
+                self.expression(size);
+                self.emit(OpCode::ListInit, expr.span.clone());
+            }
+            ExprKind::Range { .. } => self.unsupported(expr.span.clone(), "ang range"),
         }
     }
 
@@ -598,29 +637,35 @@ impl Compiler {
     }
 
     fn assign(&mut self, target: &Expr, op: AssignOp, value: &Expr, span: Span) {
-        let ExprKind::Identifier(name) = &target.kind else {
-            self.unsupported(
+        match &target.kind {
+            ExprKind::Identifier(name) => {
+                if op != AssignOp::Assign {
+                    self.load_name(name, target.span.clone());
+                }
+                self.expression(value);
+                if op != AssignOp::Assign {
+                    let opcode = match op {
+                        AssignOp::Add => OpCode::Add,
+                        AssignOp::Sub => OpCode::Sub,
+                        AssignOp::Mul => OpCode::Mul,
+                        AssignOp::Div => OpCode::Div,
+                        AssignOp::Mod => OpCode::Mod,
+                        AssignOp::Assign => unreachable!("handled above"),
+                    };
+                    self.emit(opcode, span);
+                }
+                self.store_name(name, target.span.clone());
+            }
+            ExprKind::Index { object, index } if op == AssignOp::Assign => {
+                self.expression(object);
+                self.expression(index);
+                self.expression(value);
+                self.emit(OpCode::IndexSet, span);
+            }
+            _ => self.unsupported(
                 target.span.clone(),
                 "ang paglalagay ng halaga sa field o index",
-            );
-            return;
-        };
-
-        if op != AssignOp::Assign {
-            self.load_name(name, target.span.clone());
+            ),
         }
-        self.expression(value);
-        if op != AssignOp::Assign {
-            let opcode = match op {
-                AssignOp::Add => OpCode::Add,
-                AssignOp::Sub => OpCode::Sub,
-                AssignOp::Mul => OpCode::Mul,
-                AssignOp::Div => OpCode::Div,
-                AssignOp::Mod => OpCode::Mod,
-                AssignOp::Assign => unreachable!("handled above"),
-            };
-            self.emit(opcode, span);
-        }
-        self.store_name(name, target.span.clone());
     }
 }

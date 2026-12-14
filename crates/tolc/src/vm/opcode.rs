@@ -35,6 +35,16 @@ pub enum OpCode {
     /// Replace the top of the stack with a field of the value below it:
     /// `u16` index of the field name in the constant pool.
     GetField,
+    /// Build a list from the top `u16` values.
+    BuildList,
+    /// Build a list from a value and a size: value then size.
+    ListInit,
+    /// Replace `object` and `index` with `object[index]`.
+    IndexGet,
+    /// Store a value: stack is `object`, `index`, `value`.
+    IndexSet,
+    /// Call a method: `u16` name constant, then `u8` argument count.
+    Invoke,
 
     Add,
     Sub,
@@ -91,6 +101,11 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::GetGlobal as u8 => Self::GetGlobal,
             b if b == Self::SetGlobal as u8 => Self::SetGlobal,
             b if b == Self::GetField as u8 => Self::GetField,
+            b if b == Self::BuildList as u8 => Self::BuildList,
+            b if b == Self::ListInit as u8 => Self::ListInit,
+            b if b == Self::IndexGet as u8 => Self::IndexGet,
+            b if b == Self::IndexSet as u8 => Self::IndexSet,
+            b if b == Self::Invoke as u8 => Self::Invoke,
             b if b == Self::Add as u8 => Self::Add,
             b if b == Self::Sub as u8 => Self::Sub,
             b if b == Self::Mul as u8 => Self::Mul,
@@ -135,6 +150,11 @@ mod tests {
             OpCode::GetGlobal,
             OpCode::SetGlobal,
             OpCode::GetField,
+            OpCode::BuildList,
+            OpCode::ListInit,
+            OpCode::IndexGet,
+            OpCode::IndexSet,
+            OpCode::Invoke,
             OpCode::Add,
             OpCode::Sub,
             OpCode::Mul,

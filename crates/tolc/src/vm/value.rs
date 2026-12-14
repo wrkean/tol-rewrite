@@ -5,11 +5,12 @@
 //! cheap; identifier and global names are interned at compile time instead of
 //! interning every runtime string (which would grow forever without a GC).
 
-use std::{cmp::Ordering, fmt, rc::Rc};
+use std::{cell::RefCell, cmp::Ordering, fmt, rc::Rc};
 
 use crate::builtins::{Module, NativeFunction};
 
 use super::function::{Closure, Function};
+use super::list::List;
 
 /// A Tol runtime value.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +20,7 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(Rc<str>),
+    List(Rc<RefCell<List>>),
     Function(Rc<Function>),
     Closure(Rc<Closure>),
     NativeFunction(Rc<NativeFunction>),
@@ -39,6 +41,7 @@ impl Value {
             Value::Int(_) => "numero",
             Value::Float(_) => "lutang",
             Value::Str(_) => "teksto",
+            Value::List(_) => "lista",
             Value::Function(_) => "paraan",
             Value::Closure(_) => "paraan",
             Value::NativeFunction(_) => "paraang native",
@@ -188,6 +191,7 @@ impl fmt::Display for Value {
             Value::Int(value) => write!(f, "{value}"),
             Value::Float(value) => write!(f, "{value}"),
             Value::Str(value) => f.write_str(value),
+            Value::List(list) => write!(f, "{}", list.borrow()),
             Value::Function(function) => write!(f, "<paraan {}>", function.name),
             Value::Closure(closure) => write!(f, "{closure}"),
             Value::NativeFunction(function) => write!(f, "<paraan {}>", function.name),

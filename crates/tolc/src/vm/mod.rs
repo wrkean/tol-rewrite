@@ -2,6 +2,7 @@
 
 pub mod chunk;
 pub mod function;
+pub mod list;
 pub mod opcode;
 pub mod value;
 
@@ -10,6 +11,7 @@ use std::{cell::RefCell, rc::Rc};
 use crate::diagnostics::Span;
 use chunk::Chunk;
 use function::{Closure, Function, Upvalue};
+use list::List;
 use opcode::OpCode;
 use value::Value;
 
@@ -195,6 +197,104 @@ impl Vm {
                         )
                     })?;
                     self.push(field);
+                }
+
+                OpCode::BuildList => {
+                    let count = read_u16(chunk, &mut ip) as usize;
+                    let start = self
+                        .stack
+                        .len()
+                        .checked_sub(count)
+                        .ok_or_else(|| runtime_error(span(), "kulang ang laman ng stack"))?;
+                    let items = self.stack.split_off(start);
+                    self.push(Value::List(Rc::new(RefCell::new(List::new(items)))));
+                }
+                OpCode::ListInit => {
+                    let size = self.pop(&span())?;
+                    let value = self.pop(&span())?;
+                    let Value::Int(size) = size else {
+                        return Err(runtime_error(
+                            span(),
+                            "inaasahan ang numero bilang laki ng lista",
+                        ));
+                    };
+                    if size < 0 {
+                        return Err(runtime_error(span(), "negatibo ang laki ng lista"));
+                    }
+                    let items = vec![value; size as usize];
+                    self.push(Value::List(Rc::new(RefCell::new(List::new(items)))));
+                }
+                OpCode::IndexGet => {
+                    let index = self.pop(&span())?;
+                    let object = self.pop(&span())?;
+                    let value = match (&object, &index) {
+                        (Value::List(list), Value::Int(index)) => {
+                            let position = usize::try_from(*index)
+                                .map_err(|_| runtime_error(span(), "negatibo ang index"))?;
+                            let item = list.borrow().get(position).cloned();
+                            item.ok_or_else(|| {
+                                runtime_error(span(), format!("wala ang index {position} sa lista"))
+                            })?
+                        }
+                        _ => {
+                            return Err(runtime_error(
+                                span(),
+                                format!(
+                                    "hindi pwedeng i-index ang {} gamit ang {}",
+                                    object.type_name(),
+                                    index.type_name()
+                                ),
+                            ));
+                        }
+                    };
+                    self.push(value);
+                }
+                OpCode::IndexSet => {
+                    let value = self.pop(&span())?;
+                    let index = self.pop(&span())?;
+                    let object = self.pop(&span())?;
+                    match (&object, &index) {
+                        (Value::List(list), Value::Int(index)) => {
+                            let position = usize::try_from(*index)
+                                .map_err(|_| runtime_error(span(), "negatibo ang index"))?;
+                            let replaced = list.borrow_mut().set(position, value.clone());
+                            if replaced.is_none() {
+                                return Err(runtime_error(
+                                    span(),
+                                    format!("wala ang index {position} sa lista"),
+                                ));
+                            }
+                        }
+                        _ => {
+                            return Err(runtime_error(
+                                span(),
+                                format!(
+                                    "hindi pwedeng lagyan ng index ang {} gamit ang {}",
+                                    object.type_name(),
+                                    index.type_name()
+                                ),
+                            ));
+                        }
+                    }
+                    self.push(value);
+                }
+                OpCode::Invoke => {
+                    let name_index = read_u16(chunk, &mut ip);
+                    let argc = read_byte(chunk, &mut ip) as usize;
+                    let name = match chunk.constant(name_index) {
+                        Some(Value::Str(name)) => name.to_string(),
+                        _ => return Err(runtime_error(span(), "mali ang pangalan ng method")),
+                    };
+                    let callee_index = self
+                        .stack
+                        .len()
+                        .checked_sub(argc + 1)
+                        .ok_or_else(|| runtime_error(span(), "kulang ang laman ng stack"))?;
+                    let object = self.stack[callee_index].clone();
+                    let args: Vec<Value> = self.stack[callee_index + 1..].to_vec();
+                    self.stack.truncate(callee_index);
+                    let result = self.invoke(object, &name, args, &span())?;
+                    self.push(result);
                 }
 
                 OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::Div | OpCode::Mod => {
@@ -410,6 +510,66 @@ impl Vm {
                 true
             }
         });
+    }
+
+    /// Dispatch `object.name(args)` for modules, lists, and (later) instances
+    /// and iterators.
+    fn invoke(
+        &mut self,
+        object: Value,
+        name: &str,
+        args: Vec<Value>,
+        span: &Span,
+    ) -> Result<Value, RuntimeError> {
+        match object {
+            Value::Module(module) => {
+                let field = module.get(name).cloned().ok_or_else(|| {
+                    runtime_error(
+                        span.clone(),
+                        format!("wala ang `{name}` sa module na `{}`", module.name),
+                    )
+                })?;
+                match field {
+                    Value::NativeFunction(function) => function
+                        .call(&args)
+                        .map_err(|message| runtime_error(span.clone(), message)),
+                    other => Err(runtime_error(
+                        span.clone(),
+                        format!("hindi pwedeng tawagin ang {}", other.type_name()),
+                    )),
+                }
+            }
+            Value::List(list) => match name {
+                "haba" => {
+                    if !args.is_empty() {
+                        return Err(runtime_error(span.clone(), "walang argumento ang `haba`"));
+                    }
+                    Ok(Value::Int(list.borrow().len() as i64))
+                }
+                "dagdag" => {
+                    if args.len() != 1 {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "isa lang ang argumento ng `dagdag`",
+                        ));
+                    }
+                    list.borrow_mut()
+                        .push(args.into_iter().next().expect("one arg"));
+                    Ok(Value::Null)
+                }
+                _ => Err(runtime_error(
+                    span.clone(),
+                    format!("wala ang method na `{name}` sa lista"),
+                )),
+            },
+            other => Err(runtime_error(
+                span.clone(),
+                format!(
+                    "hindi pwedeng tawagin ang `{name}` sa {}",
+                    other.type_name()
+                ),
+            )),
+        }
     }
 
     fn pop(&mut self, span: &Span) -> Result<Value, RuntimeError> {

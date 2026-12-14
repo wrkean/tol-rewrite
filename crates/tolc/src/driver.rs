@@ -84,6 +84,7 @@ fn initial_globals(names: &[String]) -> Vec<Value> {
         .iter()
         .map(|name| match name.as_str() {
             "std" => builtins::std_module(),
+            "Lista" => builtins::list_module(),
             _ => Value::Null,
         })
         .collect()
@@ -233,6 +234,49 @@ mod tests {
             execution.globals[analyzer::PRELUDE.len() + 2],
             Value::Int(3)
         );
+    }
+
+    #[test]
+    fn builds_and_indexes_lists() {
+        let execution = run("ang xs = [1, 2, 3]\nang y = xs[1]");
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(2)
+        );
+    }
+
+    #[test]
+    fn mutates_lists_through_aliases() {
+        let execution = run("ang xs = [1]\nang ys = xs\nys.dagdag(2)\nang n = xs.haba()");
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::Int(2)
+        );
+    }
+
+    #[test]
+    fn creates_lists_with_lista_bago() {
+        let execution = run("ang xs = Lista.bago()\nxs.dagdag(1)\nang n = xs.haba()");
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(1)
+        );
+    }
+
+    #[test]
+    fn assigns_list_indexes() {
+        let execution = run("ang xs = [1, 2]\nxs[0] = 9\nang y = xs[0]");
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 1],
+            Value::Int(9)
+        );
+    }
+
+    #[test]
+    fn reports_out_of_bounds_indexes() {
+        let result = run_source("ang xs = [1]\nxs[5]");
+        assert_eq!(result.diagnostics.len(), 1);
+        assert!(result.diagnostics[0].message.contains("index"));
     }
 
     #[test]
