@@ -2,8 +2,10 @@
 
 pub mod chunk;
 pub mod function;
+pub mod iterators;
 pub mod list;
 pub mod opcode;
+pub mod range;
 pub mod value;
 
 use std::{cell::RefCell, rc::Rc};
@@ -11,8 +13,10 @@ use std::{cell::RefCell, rc::Rc};
 use crate::diagnostics::Span;
 use chunk::Chunk;
 use function::{Closure, Function, Upvalue};
+use iterators::TolIterator;
 use list::List;
 use opcode::OpCode;
+use range::Range;
 use value::Value;
 
 const MAX_FRAMES: usize = 256;
@@ -78,7 +82,18 @@ impl Vm {
             ip: 0,
             base: 0,
         });
-        let mut ip = 0usize;
+
+        let value = self.run_until(0)?.unwrap_or(Value::Null);
+        Ok(VmResult {
+            value,
+            stack: self.stack,
+            globals: self.globals,
+        })
+    }
+
+    /// Run until the frame stack shrinks back to `stop_depth`.
+    fn run_until(&mut self, stop_depth: usize) -> Result<Option<Value>, RuntimeError> {
+        let mut ip = self.frames.last().map_or(0, |frame| frame.ip);
 
         loop {
             let closure = self.frames.last().expect("frame").closure.clone();
@@ -296,6 +311,50 @@ impl Vm {
                     let result = self.invoke(object, &name, args, &span())?;
                     self.push(result);
                 }
+                OpCode::MakeRange => {
+                    let inclusive = read_byte(chunk, &mut ip) == 1;
+                    let end = self.pop(&span())?;
+                    let start = self.pop(&span())?;
+                    let (Value::Int(start), Value::Int(end)) = (start, end) else {
+                        return Err(runtime_error(span(), "inaasahan ang mga numero sa range"));
+                    };
+                    self.push(Value::Range(Rc::new(Range::new(start, end, inclusive))));
+                }
+                OpCode::IterInit => {
+                    let value = self.pop(&span())?;
+                    let iterator = match value {
+                        Value::Iterator(iterator) => iterator,
+                        Value::List(list) => {
+                            Rc::new(RefCell::new(TolIterator::from_list(&list.borrow())))
+                        }
+                        Value::Range(range) => {
+                            Rc::new(RefCell::new(TolIterator::from_range((*range).clone())))
+                        }
+                        other => {
+                            return Err(runtime_error(
+                                span(),
+                                format!("hindi maaaring isa-isahin ang {}", other.type_name()),
+                            ));
+                        }
+                    };
+                    self.push(Value::Iterator(iterator));
+                }
+                OpCode::IterNext => {
+                    let target = read_u16(chunk, &mut ip) as usize;
+                    let iterator = match self.peek(&span())? {
+                        Value::Iterator(iterator) => iterator.clone(),
+                        other => {
+                            return Err(runtime_error(
+                                span(),
+                                format!("hindi iterator ang {}", other.type_name()),
+                            ));
+                        }
+                    };
+                    match iterator.borrow_mut().next() {
+                        Some(value) => self.push(value),
+                        None => ip = target,
+                    }
+                }
 
                 OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::Div | OpCode::Mod => {
                     let right = self.pop(&span())?;
@@ -462,16 +521,10 @@ impl Vm {
                     self.stack.truncate(frame.base);
                     self.push(value);
 
-                    if let Some(caller) = self.frames.last() {
-                        ip = caller.ip;
-                    } else {
-                        let value = self.stack.pop().unwrap_or(Value::Null);
-                        return Ok(VmResult {
-                            value,
-                            stack: self.stack,
-                            globals: self.globals,
-                        });
+                    if self.frames.len() == stop_depth {
+                        return Ok(Some(self.stack.pop().unwrap_or(Value::Null)));
                     }
+                    ip = self.frames.last().expect("frame").ip;
                 }
             }
         }
@@ -557,9 +610,89 @@ impl Vm {
                         .push(args.into_iter().next().expect("one arg"));
                     Ok(Value::Null)
                 }
+                "iter" => {
+                    if !args.is_empty() {
+                        return Err(runtime_error(span.clone(), "walang argumento ang `iter`"));
+                    }
+                    Ok(Value::Iterator(Rc::new(RefCell::new(
+                        TolIterator::from_list(&list.borrow()),
+                    ))))
+                }
                 _ => Err(runtime_error(
                     span.clone(),
                     format!("wala ang method na `{name}` sa lista"),
+                )),
+            },
+            Value::Range(range) => match name {
+                "hakbang" => {
+                    if args.len() != 1 {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "isa lang ang argumento ng `hakbang`",
+                        ));
+                    }
+                    let Value::Int(step) = args[0] else {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "inaasahan ang numero sa `hakbang`",
+                        ));
+                    };
+                    if step == 0 {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "hindi pwedeng sero ang hakbang",
+                        ));
+                    }
+                    Ok(Value::Range(Rc::new((*range).clone().with_step(step))))
+                }
+                "iter" => {
+                    if !args.is_empty() {
+                        return Err(runtime_error(span.clone(), "walang argumento ang `iter`"));
+                    }
+                    Ok(Value::Iterator(Rc::new(RefCell::new(
+                        TolIterator::from_range((*range).clone()),
+                    ))))
+                }
+                _ => Err(runtime_error(
+                    span.clone(),
+                    format!("wala ang method na `{name}` sa sakop"),
+                )),
+            },
+            Value::Iterator(iterator) => match name {
+                "iMap" => {
+                    if args.len() != 1 {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "isa lang ang argumento ng `iMap`",
+                        ));
+                    }
+                    let function = args.into_iter().next().expect("one arg");
+                    let mut mapped = Vec::new();
+                    loop {
+                        let next = iterator.borrow_mut().next();
+                        let Some(value) = next else { break };
+                        mapped.push(self.call_value(function.clone(), vec![value], span)?);
+                    }
+                    Ok(Value::Iterator(Rc::new(RefCell::new(
+                        TolIterator::from_items(mapped),
+                    ))))
+                }
+                "ipuninSaLista" => {
+                    if !args.is_empty() {
+                        return Err(runtime_error(
+                            span.clone(),
+                            "walang argumento ang `ipuninSaLista`",
+                        ));
+                    }
+                    let mut items = Vec::new();
+                    while let Some(value) = iterator.borrow_mut().next() {
+                        items.push(value);
+                    }
+                    Ok(Value::List(Rc::new(RefCell::new(List::new(items)))))
+                }
+                _ => Err(runtime_error(
+                    span.clone(),
+                    format!("wala ang method na `{name}` sa iterator"),
                 )),
             },
             other => Err(runtime_error(
@@ -568,6 +701,53 @@ impl Vm {
                     "hindi pwedeng tawagin ang `{name}` sa {}",
                     other.type_name()
                 ),
+            )),
+        }
+    }
+
+    /// Call any callable value, running a Tol closure to completion if needed.
+    fn call_value(
+        &mut self,
+        callee: Value,
+        args: Vec<Value>,
+        span: &Span,
+    ) -> Result<Value, RuntimeError> {
+        match callee {
+            Value::NativeFunction(function) => function
+                .call(&args)
+                .map_err(|message| runtime_error(span.clone(), message)),
+            Value::Closure(closure) => {
+                if args.len() != closure.function.arity {
+                    return Err(runtime_error(
+                        span.clone(),
+                        format!(
+                            "ang `{}` ay tumatanggap ng {} na argumento, nakuha ang {}",
+                            closure.function.name,
+                            closure.function.arity,
+                            args.len()
+                        ),
+                    ));
+                }
+                if self.frames.len() >= MAX_FRAMES {
+                    return Err(runtime_error(span.clone(), "sobrang lalim ng tawag"));
+                }
+
+                let base = self.stack.len();
+                self.stack.push(Value::Closure(closure.clone()));
+                self.stack.extend(args);
+                self.frames.push(Frame {
+                    closure,
+                    ip: 0,
+                    base,
+                });
+
+                let depth = self.frames.len() - 1;
+                let value = self.run_until(depth)?;
+                Ok(value.unwrap_or(Value::Null))
+            }
+            other => Err(runtime_error(
+                span.clone(),
+                format!("hindi pwedeng tawagin ang {}", other.type_name()),
             )),
         }
     }

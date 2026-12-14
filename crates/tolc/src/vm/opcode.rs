@@ -45,6 +45,13 @@ pub enum OpCode {
     IndexSet,
     /// Call a method: `u16` name constant, then `u8` argument count.
     Invoke,
+    /// Build a range from two numbers: `u8` 1 if inclusive, 0 otherwise.
+    MakeRange,
+    /// Replace the top value with an iterator over it.
+    IterInit,
+    /// Advance the iterator on top of the stack, pushing the next value, or
+    /// jump to the `u16` target when it is exhausted.
+    IterNext,
 
     Add,
     Sub,
@@ -106,6 +113,9 @@ impl TryFrom<u8> for OpCode {
             b if b == Self::IndexGet as u8 => Self::IndexGet,
             b if b == Self::IndexSet as u8 => Self::IndexSet,
             b if b == Self::Invoke as u8 => Self::Invoke,
+            b if b == Self::MakeRange as u8 => Self::MakeRange,
+            b if b == Self::IterInit as u8 => Self::IterInit,
+            b if b == Self::IterNext as u8 => Self::IterNext,
             b if b == Self::Add as u8 => Self::Add,
             b if b == Self::Sub as u8 => Self::Sub,
             b if b == Self::Mul as u8 => Self::Mul,
@@ -155,6 +165,9 @@ mod tests {
             OpCode::IndexGet,
             OpCode::IndexSet,
             OpCode::Invoke,
+            OpCode::MakeRange,
+            OpCode::IterInit,
+            OpCode::IterNext,
             OpCode::Add,
             OpCode::Sub,
             OpCode::Mul,

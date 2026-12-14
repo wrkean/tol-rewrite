@@ -38,6 +38,7 @@ enum UpvalueSource {
 struct LoopContext {
     continue_target: usize,
     breaks: Vec<usize>,
+    cleanup_depth: usize,
 }
 
 /// The state of one function being compiled. The compiler keeps a stack of
@@ -196,6 +197,27 @@ impl Compiler {
                 OpCode::Pop
             };
             context.chunk.write(op, span.clone());
+        }
+    }
+
+    fn emit_cleanup(&mut self, depth: usize, span: Span) {
+        let ops: Vec<OpCode> = self
+            .current()
+            .locals
+            .iter()
+            .rev()
+            .take_while(|local| local.depth > depth)
+            .map(|local| {
+                if local.captured {
+                    OpCode::CloseUpvalue
+                } else {
+                    OpCode::Pop
+                }
+            })
+            .collect();
+
+        for op in ops {
+            self.emit(op, span.clone());
         }
     }
 
@@ -360,9 +382,11 @@ impl Compiler {
                 self.expression(condition);
                 let exit_jump = self.emit_jump(OpCode::JumpIfFalse, condition.span.clone());
 
+                let cleanup_depth = self.scope_depth();
                 self.current_mut().loops.push(LoopContext {
                     continue_target: loop_start,
                     breaks: Vec::new(),
+                    cleanup_depth,
                 });
                 self.begin_scope();
                 self.block(body);
@@ -376,13 +400,15 @@ impl Compiler {
                 }
             }
             StmtKind::Break => {
-                if self.current().loops.is_empty() {
+                let Some(depth) = self.current().loops.last().map(|loop_| loop_.cleanup_depth)
+                else {
                     self.diagnostics.push(
                         Diagnostic::error("ang `biyakin` ay dapat nasa loob ng loop")
                             .with_label(stmt.span.clone(), "wala itong malalabasan"),
                     );
                     return;
-                }
+                };
+                self.emit_cleanup(depth, stmt.span.clone());
                 let jump = self.emit_jump(OpCode::Jump, stmt.span.clone());
                 self.current_mut()
                     .loops
@@ -392,11 +418,11 @@ impl Compiler {
                     .push(jump);
             }
             StmtKind::Continue => {
-                let Some(target) = self
+                let Some((target, depth)) = self
                     .current()
                     .loops
                     .last()
-                    .map(|loop_| loop_.continue_target)
+                    .map(|loop_| (loop_.continue_target, loop_.cleanup_depth))
                 else {
                     self.diagnostics.push(
                         Diagnostic::error("ang `ituloy` ay dapat nasa loob ng loop")
@@ -404,6 +430,7 @@ impl Compiler {
                     );
                     return;
                 };
+                self.emit_cleanup(depth, stmt.span.clone());
                 self.emit_loop(target, stmt.span.clone());
             }
             StmtKind::Return { value } => {
@@ -416,8 +443,38 @@ impl Compiler {
             StmtKind::Class { .. } => {
                 self.unsupported(stmt.span.clone(), "ang `klase`");
             }
-            StmtKind::ForEach { .. } => {
-                self.unsupported(stmt.span.clone(), "ang `bawat`");
+            StmtKind::ForEach {
+                binding,
+                iterable,
+                body,
+                ..
+            } => {
+                self.begin_scope();
+                self.expression(iterable);
+                self.emit(OpCode::IterInit, stmt.span.clone());
+                self.declare_local("<iterator>");
+
+                let loop_start = self.current().chunk.len();
+                let exit_jump = self.emit_jump(OpCode::IterNext, stmt.span.clone());
+                let cleanup_depth = self.scope_depth();
+                self.current_mut().loops.push(LoopContext {
+                    continue_target: loop_start,
+                    breaks: Vec::new(),
+                    cleanup_depth,
+                });
+
+                self.begin_scope();
+                self.declare_local(binding);
+                self.block(body);
+                self.end_scope(body.span.clone());
+
+                let context = self.current_mut().loops.pop().expect("loop context");
+                self.emit_loop(loop_start, stmt.span.clone());
+                self.patch_jump(exit_jump);
+                for jump in context.breaks {
+                    self.patch_jump(jump);
+                }
+                self.end_scope(stmt.span.clone());
             }
             StmtKind::Import { .. } => {
                 self.unsupported(stmt.span.clone(), "ang `kunin`");
@@ -564,7 +621,16 @@ impl Compiler {
                 self.expression(size);
                 self.emit(OpCode::ListInit, expr.span.clone());
             }
-            ExprKind::Range { .. } => self.unsupported(expr.span.clone(), "ang range"),
+            ExprKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
+                self.expression(start);
+                self.expression(end);
+                self.emit(OpCode::MakeRange, expr.span.clone());
+                self.emit_byte(u8::from(*inclusive), expr.span.clone());
+            }
         }
     }
 

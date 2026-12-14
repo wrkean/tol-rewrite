@@ -280,6 +280,47 @@ mod tests {
     }
 
     #[test]
+    fn iterates_ranges() {
+        let execution = run("ang total = 0\nbawat n sa 0..=5:\n    total += n");
+        assert_eq!(first_user_global(&execution), &Value::Int(15));
+    }
+
+    #[test]
+    fn iterates_ranges_with_step() {
+        let execution = run("ang total = 0\nbawat n sa (0..=6).hakbang(2):\n    total += n");
+        assert_eq!(first_user_global(&execution), &Value::Int(12));
+    }
+
+    #[test]
+    fn maps_and_collects_iterators() {
+        let execution = run(
+            "ang xs = [1, 2, 3]\nang ys = xs.iter().iMap(|x| x * 2).ipuninSaLista()\nang n = ys[2]",
+        );
+        assert_eq!(
+            execution.globals[analyzer::PRELUDE.len() + 2],
+            Value::Int(6)
+        );
+    }
+
+    #[test]
+    fn continue_unwinds_loop_locals() {
+        let execution = run(
+            "ang total = 0\nbawat n sa 0..5:\n    ang doble = n * 2\n    kung n == 2:\n        ituloy\n    total += doble",
+        );
+        assert_eq!(first_user_global(&execution), &Value::Int(16));
+        assert!(execution.stack.is_empty(), "{:?}", execution.stack);
+    }
+
+    #[test]
+    fn break_unwinds_loop_locals() {
+        let execution = run(
+            "ang total = 0\nbawat n sa 0..10:\n    ang doble = n * 2\n    kung n == 3:\n        biyakin\n    total += doble",
+        );
+        assert_eq!(first_user_global(&execution), &Value::Int(6));
+        assert!(execution.stack.is_empty(), "{:?}", execution.stack);
+    }
+
+    #[test]
     fn reports_undefined_names_before_running() {
         let result = run_source("x = 1");
         assert!(result.diagnostics[0].message.contains("hindi kilala"));

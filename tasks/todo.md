@@ -201,7 +201,7 @@ Plan: `tasks/plan.md` · Spec: `SPEC.md`
 
   **Estimated scope:** Medium
 
-- [ ] **Task 12: Ranges, iterators, and `bawat`**
+- [x] **Task 12: Ranges, iterators, and `bawat`**
 
   **Description:** Range values (`..`, `..=`), the iterator protocol, `bawat ... sa`, and iterator methods (`hakbang`, `iMap`, `ipuninSaLista`).
 

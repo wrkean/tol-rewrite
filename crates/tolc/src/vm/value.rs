@@ -10,7 +10,9 @@ use std::{cell::RefCell, cmp::Ordering, fmt, rc::Rc};
 use crate::builtins::{Module, NativeFunction};
 
 use super::function::{Closure, Function};
+use super::iterators::TolIterator;
 use super::list::List;
+use super::range::Range;
 
 /// A Tol runtime value.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +23,8 @@ pub enum Value {
     Float(f64),
     Str(Rc<str>),
     List(Rc<RefCell<List>>),
+    Range(Rc<Range>),
+    Iterator(Rc<RefCell<TolIterator>>),
     Function(Rc<Function>),
     Closure(Rc<Closure>),
     NativeFunction(Rc<NativeFunction>),
@@ -42,6 +46,8 @@ impl Value {
             Value::Float(_) => "lutang",
             Value::Str(_) => "teksto",
             Value::List(_) => "lista",
+            Value::Range(_) => "sakop",
+            Value::Iterator(_) => "iterator",
             Value::Function(_) => "paraan",
             Value::Closure(_) => "paraan",
             Value::NativeFunction(_) => "paraang native",
@@ -192,6 +198,8 @@ impl fmt::Display for Value {
             Value::Float(value) => write!(f, "{value}"),
             Value::Str(value) => f.write_str(value),
             Value::List(list) => write!(f, "{}", list.borrow()),
+            Value::Range(range) => write!(f, "{range}"),
+            Value::Iterator(iterator) => write!(f, "{}", iterator.borrow()),
             Value::Function(function) => write!(f, "<paraan {}>", function.name),
             Value::Closure(closure) => write!(f, "{closure}"),
             Value::NativeFunction(function) => write!(f, "<paraan {}>", function.name),
