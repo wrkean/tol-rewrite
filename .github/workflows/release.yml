@@ -26,6 +26,7 @@ jobs:
             gh release create "$TAG" --title "$TAG" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   build:
     name: ${{ matrix.target }}
