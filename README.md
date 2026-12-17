@@ -9,6 +9,12 @@ identity, redesigned compiler and virtual machine.
 lex → parse → analyze → codegen → bytecode VM
 ```
 
+## Install
+
+Prebuilt binaries for Linux, macOS, and Windows are attached to each
+[release](https://github.com/wrkean/tol-rewrite/releases). To build from source,
+see below.
+
 ## Build and run
 
 ```sh
