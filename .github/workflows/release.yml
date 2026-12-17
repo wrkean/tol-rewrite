@@ -8,6 +8,9 @@ on:
       tag:
         description: Existing tag to attach binaries to
         required: true
+      targets:
+        description: Space-separated targets to build (leave empty for all)
+        default: ""
 
 permissions:
   contents: write
@@ -49,6 +52,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
       - uses: taiki-e/upload-rust-binary-action@v1
+        if: ${{ !inputs.targets || contains(inputs.targets, matrix.target) }}
         with:
           bin: tol
           target: ${{ matrix.target }}
